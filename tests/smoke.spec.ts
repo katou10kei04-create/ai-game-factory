@@ -9,6 +9,8 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     await expect(page.getByRole('heading', { name: 'AI GAME FACTORY' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'GRAVITY FLIP' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'ORBIT TAP' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'STAR FORGE' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'DEEP CATCH' })).toBeVisible();
     await expect(page.getByRole('link', { name: /Console/i })).toBeVisible();
 
     await page.goto('/?console=1');
@@ -152,6 +154,70 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     expect(eventNames).toContain('game_start');
     expect(eventNames).toContain('game_over');
     expect(eventNames).toContain('retry');
+    expect(errors).toEqual([]);
+  });
+
+  test('STAR FORGE: 採掘・自動稼働・リロード後のセーブ復元が動作する', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+
+    await page.goto('/?game=star-forge-collect&testMode=1');
+    await expect(page.locator('canvas')).toBeVisible();
+    await page.waitForFunction(() => window.__GAME_STATE__?.gameId === 'star-forge-collect');
+
+    // Spaceで数回採掘
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Space');
+    }
+    await page.waitForFunction(
+      () => ((window.__GAME_STATE__?.custom?.totalEnergy as number) ?? 0) >= 16,
+    );
+
+    const beforeReload = await page.evaluate(
+      () => (window.__GAME_STATE__?.custom?.totalEnergy as number) ?? 0,
+    );
+
+    // リロードしてセーブ復元を確認
+    await page.reload();
+    await page.waitForFunction(() => window.__GAME_STATE__?.gameId === 'star-forge-collect');
+    const afterReload = await page.evaluate(
+      () => (window.__GAME_STATE__?.custom?.totalEnergy as number) ?? 0,
+    );
+
+    expect(afterReload).toBeGreaterThanOrEqual(beforeReload);
+    expect(errors).toEqual([]);
+  });
+
+  test('DEEP CATCH: 捕獲・図鑑登録・リロード後のセーブ復元が動作する', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+
+    await page.goto('/?game=deep-catch-collect&testMode=1');
+    await expect(page.locator('canvas')).toBeVisible();
+    await page.waitForFunction(() => window.__GAME_STATE__?.gameId === 'deep-catch-collect');
+
+    // Spaceで光ネットを張って深海生物を捕獲
+    await page.keyboard.press('Space');
+    await page.waitForFunction(
+      () =>
+        ((window.__GAME_STATE__?.custom?.totalCatches as number) ?? 0) >= 1 &&
+        ((window.__GAME_STATE__?.custom?.discoveredCount as number) ?? 0) >= 1,
+    );
+
+    // リロードして図鑑と捕獲数が復元されることを確認
+    await page.reload();
+    await page.waitForFunction(() => window.__GAME_STATE__?.gameId === 'deep-catch-collect');
+    const restored = await page.evaluate(() => ({
+      catches: (window.__GAME_STATE__?.custom?.totalCatches as number) ?? 0,
+      discovered: (window.__GAME_STATE__?.custom?.discoveredCount as number) ?? 0,
+    }));
+
+    expect(restored.catches).toBeGreaterThanOrEqual(1);
+    expect(restored.discovered).toBeGreaterThanOrEqual(1);
     expect(errors).toEqual([]);
   });
 });

@@ -1,6 +1,8 @@
 import type Phaser from 'phaser';
+import { DeepCatchScene } from '../game/DeepCatchScene';
 import { GravityFlipScene } from '../game/GravityFlipScene';
 import { OrbitTapScene } from '../game/OrbitTapScene';
+import { StarForgeScene } from '../game/StarForgeScene';
 
 export interface GameCatalogEntry {
   id: string;
@@ -50,6 +52,36 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
     createdAt: '2026-12-30',
     status: 'live',
     createScene: () => new OrbitTapScene(),
+  },
+  {
+    id: 'star-forge-collect',
+    number: '#03',
+    title: 'STAR FORGE',
+    tagline: '結晶コアを採掘し自動ドローンを稼働！12種の星屑クリスタル図鑑を集めよう（自動保存対応）。',
+    prompt:
+      '収集系統。タップ採掘と自動稼働でエネルギーを貯め、12種類のクリスタルを図鑑収集できるゲーム。ローカル保存＆オフライン稼働対応。',
+    hypothesis:
+      '60秒アクションとは異なる「収集・自動稼働・図鑑コンプ・復帰時のオフライン報酬」が、長期リテンションと再訪率を生むか検証する。',
+    accentColor: '#34d399',
+    tags: ['収集＆図鑑', '自動稼働', '自動保存'],
+    createdAt: '2026-12-30',
+    status: 'live',
+    createScene: () => new StarForgeScene(),
+  },
+  {
+    id: 'deep-catch-collect',
+    number: '#04',
+    title: 'DEEP CATCH',
+    tagline: '深海を泳ぐ発光生物を光ネットで捕獲！水槽で自動稼働させて超深海12種をコンプリート。',
+    prompt:
+      '収集系統その2。泳ぐ深海生物をタップ捕獲してアクアリウムで自動稼働させ、潜水深度を解放しながら12種の深海図鑑を埋めるゲーム。自動保存対応。',
+    hypothesis:
+      'ガチャ型(#03)と直接捕獲＋深度解放型(#04)の2種類の収集ゲームを並べ、どちらの収集体験がプレイ時間・図鑑進行度で勝るか比較する。',
+    accentColor: '#2dd4bf',
+    tags: ['深海捕獲', '水槽稼働', '自動保存'],
+    createdAt: '2026-12-30',
+    status: 'live',
+    createScene: () => new DeepCatchScene(),
   },
 ];
 
