@@ -45,7 +45,12 @@ export default {
       return handleGetSummary(url, env);
     }
 
-    // 3. ヘルスチェック
+    // 3. 全ゲーム横断サマリー: GET /games?days=7
+    if (request.method === 'GET' && url.pathname === '/games') {
+      return handleGetAllGames(url, env);
+    }
+
+    // 4. ヘルスチェック
     if (request.method === 'GET' && url.pathname === '/health') {
       return Response.json(
         { ok: true, d1Connected: Boolean(env.TELEMETRY_DB) },
@@ -188,6 +193,68 @@ async function handleGetSummary(url: URL, env: Env): Promise<Response> {
       deathByTimeBucket: deathBuckets.results,
       abandonByPhaseAndBucket: abandonBuckets.results,
     },
+    { headers: CORS_HEADERS },
+  );
+}
+
+async function handleGetAllGames(url: URL, env: Env): Promise<Response> {
+  if (!env.TELEMETRY_DB) {
+    return Response.json(
+      { ok: false, error: 'TELEMETRY_DB is not bound' },
+      { status: 503, headers: CORS_HEADERS },
+    );
+  }
+
+  const days = Math.min(90, Math.max(1, Number(url.searchParams.get('days') ?? '7')));
+  const sinceIso = new Date(Date.now() - days * 86_400_000).toISOString();
+
+  const rows = await env.TELEMETRY_DB.prepare(
+    `SELECT
+      game_id,
+      COUNT(DISTINCT CASE WHEN event = 'page_open' THEN session_id END) AS sessions_opened,
+      COUNT(DISTINCT CASE WHEN event = 'game_start' THEN session_id END) AS sessions_played,
+      SUM(CASE WHEN event = 'game_start' THEN 1 ELSE 0 END) AS total_plays,
+      SUM(CASE WHEN event = 'retry' THEN 1 ELSE 0 END) AS total_retries,
+      SUM(CASE WHEN event = 'game_over' THEN 1 ELSE 0 END) AS total_game_overs,
+      SUM(CASE WHEN event = 'game_over' AND cleared = 1 THEN 1 ELSE 0 END) AS total_clears,
+      AVG(CASE WHEN event = 'game_over' THEN duration_ms END) AS avg_duration_ms,
+      MAX(created_at) AS last_event_at
+    FROM game_events
+    WHERE created_at >= ? AND game_id != 'healthcheck'
+    GROUP BY game_id
+    ORDER BY total_plays DESC`,
+  )
+    .bind(sinceIso)
+    .all<Record<string, string | number | null>>();
+
+  const games = rows.results.map((r) => {
+    const opened = Number(r.sessions_opened ?? 0);
+    const played = Number(r.sessions_played ?? 0);
+    const plays = Number(r.total_plays ?? 0);
+    const retries = Number(r.total_retries ?? 0);
+    const gameOvers = Number(r.total_game_overs ?? 0);
+    const clears = Number(r.total_clears ?? 0);
+
+    return {
+      gameId: String(r.game_id),
+      lastEventAt: r.last_event_at ? String(r.last_event_at) : null,
+      metrics: {
+        sessionsOpened: opened,
+        sessionsPlayed: played,
+        titleDropoffRate: opened > 0 ? Number(((opened - played) / opened).toFixed(3)) : 0,
+        totalPlays: plays,
+        totalRetries: retries,
+        retryRate: plays > 0 ? Number((retries / plays).toFixed(3)) : 0,
+        clearRate: gameOvers > 0 ? Number((clears / gameOvers).toFixed(3)) : 0,
+        avgDurationSec: r.avg_duration_ms
+          ? Number((Number(r.avg_duration_ms) / 1000).toFixed(2))
+          : 0,
+      },
+    };
+  });
+
+  return Response.json(
+    { ok: true, windowDays: days, games },
     { headers: CORS_HEADERS },
   );
 }

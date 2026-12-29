@@ -19,7 +19,7 @@ test.describe('AIプレイテスト（本番60秒クリア可能性検証）', (
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
 
     // 本番モード（testModeなし・60秒・障害物あり）
-    await page.goto('/');
+    await page.goto('/?game=gravity-flip-60');
     const canvas = page.locator('canvas');
     await expect(canvas).toBeVisible();
     await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'title');

@@ -5,7 +5,16 @@ import {
   type TelemetryEventRecord,
 } from './gameState';
 
+const DEFAULT_TELEMETRY_BASE =
+  'https://ai-game-factory-telemetry.katou-game-factory.workers.dev';
 const ENDPOINT = import.meta.env.VITE_TELEMETRY_URL as string | undefined;
+
+export function getTelemetryApiBase(): string {
+  if (ENDPOINT) {
+    return ENDPOINT.replace(/\/events\/?$/, '');
+  }
+  return DEFAULT_TELEMETRY_BASE;
+}
 
 function createSessionId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
