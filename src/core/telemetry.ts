@@ -1,4 +1,8 @@
-import { recordDebugEvent, type TelemetryEventRecord } from './gameState';
+import {
+  recordDebugEvent,
+  type TelemetryEventName,
+  type TelemetryEventRecord,
+} from './gameState';
 
 const ENDPOINT = import.meta.env.VITE_TELEMETRY_URL as string | undefined;
 
@@ -9,17 +13,61 @@ function createSessionId(): string {
   return `sess_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+export function getTimeBucket(elapsedMs: number, cleared = false): string {
+  if (cleared) return '60s_clear';
+  const sec = Math.floor(elapsedMs / 1000);
+  if (sec < 10) return '0-10s';
+  if (sec < 20) return '10-20s';
+  if (sec < 30) return '20-30s';
+  if (sec < 40) return '30-40s';
+  if (sec < 50) return '40-50s';
+  return '50-60s';
+}
+
 export class TelemetryClient {
   private readonly gameId: string;
   private readonly sessionId: string;
+  private abandonTracked = false;
 
   constructor(gameId: string) {
     this.gameId = gameId;
     this.sessionId = createSessionId();
   }
 
+  /**
+   * ページ離脱・バックグラウンド移行時に「どのフェーズ・何秒目で離れたか」を自動記録する。
+   */
+  bindAbandonTracking(getContext: () => Record<string, unknown>): () => void {
+    const sendAbandon = (trigger: 'pagehide' | 'hidden') => {
+      if (this.abandonTracked) return;
+      this.abandonTracked = true;
+      this.track('session_abandon', {
+        trigger,
+        ...getContext(),
+      });
+    };
+
+    const onPageHide = () => sendAbandon('pagehide');
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        sendAbandon('hidden');
+      } else {
+        // タブに戻ってきたら次回の離脱も再計測できるようにリセット
+        this.abandonTracked = false;
+      }
+    };
+
+    window.addEventListener('pagehide', onPageHide);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }
+
   track(
-    event: TelemetryEventRecord['event'],
+    event: TelemetryEventName,
     payload: Record<string, unknown> = {},
   ): void {
     const record: TelemetryEventRecord = {

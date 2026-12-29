@@ -88,8 +88,9 @@ export function spawnFloatingText(
   color = '#fbbf24',
   fontSize = '18px',
 ): void {
+  const clampedX = Phaser.Math.Clamp(x, 100, scene.scale.width - 100);
   const label = scene.add
-    .text(x, y, text, {
+    .text(clampedX, y, text, {
       fontFamily: 'system-ui, sans-serif',
       fontSize,
       fontStyle: 'bold',

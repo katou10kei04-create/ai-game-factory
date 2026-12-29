@@ -8,8 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "playwright test",
-    "test:e2e:headed": "playwright test --headed"
+    "test:e2e": "playwright test tests/smoke.spec.ts",
+    "test:e2e:headed": "playwright test tests/smoke.spec.ts --headed",
+    "test:playtest": "playwright test tests/ai-playtest.spec.ts --project=desktop-chrome"
   },
   "dependencies": {
     "phaser": "^3.88.2"

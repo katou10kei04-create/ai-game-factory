@@ -12,8 +12,15 @@ export interface GameStateSnapshot {
   custom?: Record<string, unknown>;
 }
 
+export type TelemetryEventName =
+  | 'page_open'
+  | 'game_start'
+  | 'game_over'
+  | 'retry'
+  | 'session_abandon';
+
 export interface TelemetryEventRecord {
-  event: 'game_start' | 'game_over' | 'retry';
+  event: TelemetryEventName;
   gameId: string;
   sessionId: string;
   timestamp: string;

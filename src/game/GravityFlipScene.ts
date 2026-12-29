@@ -9,7 +9,7 @@ import {
   spawnShockwave,
 } from '../core/juice';
 import { SoundEngine } from '../core/sound';
-import { TelemetryClient } from '../core/telemetry';
+import { getTimeBucket, TelemetryClient } from '../core/telemetry';
 
 const GAME_ID = 'gravity-flip-60';
 const NORMAL_DURATION_MS = 60_000;
@@ -100,6 +100,7 @@ export class GravityFlipScene extends Phaser.Scene {
   private overHeading!: Phaser.GameObjects.Text;
   private resultText!: Phaser.GameObjects.Text;
   private unbindInput?: () => void;
+  private unbindAbandon?: () => void;
   private suppressNextAction = false;
 
   constructor() {
@@ -121,8 +122,25 @@ export class GravityFlipScene extends Phaser.Scene {
       }
       this.handlePrimaryAction();
     });
+
+    this.telemetry.track('page_open', {
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      isTestMode: this.testMode,
+    });
+
+    this.unbindAbandon = this.telemetry.bindAbandonTracking(() => ({
+      phase: this.phase,
+      score: this.score,
+      durationMs: Math.round(this.elapsedMs),
+      timeBucket: getTimeBucket(this.elapsedMs, this.cleared),
+      difficultyStage: this.difficultyStage,
+      retryCount: this.retryCount,
+    }));
+
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.unbindInput?.();
+      this.unbindAbandon?.();
     });
 
     this.syncHudAndState();
@@ -530,6 +548,8 @@ export class GravityFlipScene extends Phaser.Scene {
       score: this.score,
       bestScore: this.bestScore,
       durationMs: Math.round(this.elapsedMs),
+      timeBucket: getTimeBucket(this.elapsedMs, didClear),
+      difficultyStage: this.difficultyStage,
       cleared: didClear,
       flipCount: this.flipCount,
       dodgedCount: this.dodgedCount,
@@ -568,8 +588,8 @@ export class GravityFlipScene extends Phaser.Scene {
     }
   }
 
-  private scheduleNextPattern(progress: number): void {
-    if (this.testMode) return;
+  private scheduleNextPattern(progress: number): number {
+    if (this.testMode) return 0;
 
     const altSide = (): Side => {
       this.lastSpawnSide = this.lastSpawnSide === 'left' ? 'right' : 'left';
@@ -578,29 +598,32 @@ export class GravityFlipScene extends Phaser.Scene {
 
     const roll = Math.random();
 
-    // Stage 2以降: 交互リズムの2連パターンで手触りにリズム感を与える
-    if (this.difficultyStage >= 2 && roll < 0.36) {
+    // Stage 2以降: 交互リズムの2連パターン（物理的に確実に回避できる間隔を保証）
+    if (this.difficultyStage >= 2 && roll < 0.34) {
       const first = altSide();
       const second = altSide();
-      this.spawnObstacle(first, 0.48 + progress * 0.08);
+      const pairDelay = Math.max(420, Math.round(520 - progress * 100));
+      this.spawnObstacle(first, 0.44 + progress * 0.05);
       this.spawnQueue.push({
-        delayMs: Math.max(290, 420 - progress * 110),
+        delayMs: pairDelay,
         side: second,
-        widthRatio: 0.48 + progress * 0.08,
+        widthRatio: 0.44 + progress * 0.05,
       });
-      return;
+      // 2個目の後に通常インターバルが来るよう追加遅延を返す
+      return pairDelay;
     }
 
     // Stage 3以降: 中央浮遊エネルギーバリアで視覚的変化を作る
-    if (this.difficultyStage >= 3 && roll < 0.54) {
-      this.spawnObstacle('center', 0.34);
-      return;
+    if (this.difficultyStage >= 3 && roll < 0.52) {
+      this.spawnObstacle('center', 0.32);
+      return 0;
     }
 
     // 通常単発（交互寄りランダム）
     const side: Side =
       Math.random() < 0.74 ? altSide() : this.lastSpawnSide;
-    this.spawnObstacle(side, 0.44 + progress * 0.14);
+    this.spawnObstacle(side, 0.42 + progress * 0.08);
+    return 0;
   }
 
   private spawnObstacle(side: ObstacleSide, widthRatio: number): void {
@@ -799,12 +822,14 @@ export class GravityFlipScene extends Phaser.Scene {
     // 障害物スポーン
     this.spawnTimerMs -= delta;
     if (this.spawnTimerMs <= 0) {
-      this.scheduleNextPattern(progress);
+      const extraDelayMs = this.scheduleNextPattern(progress);
       const baseInterval = 860 - progress * 350;
-      this.spawnTimerMs = Phaser.Math.Between(
-        Math.round(baseInterval * 0.86),
-        Math.round(baseInterval * 1.12),
-      );
+      this.spawnTimerMs =
+        extraDelayMs +
+        Phaser.Math.Between(
+          Math.round(baseInterval * 0.86),
+          Math.round(baseInterval * 1.12),
+        );
     }
 
     // 障害物移動・通過スコア・当たり判定
@@ -879,12 +904,21 @@ export class GravityFlipScene extends Phaser.Scene {
       custom: {
         gravitySide: this.gravitySide,
         playerX: Math.round(this.playerX),
+        playerY: Math.round(PLAYER_Y),
+        scrollSpeed: Math.round(330 + progress * 290),
         flipCount: this.flipCount,
         dodgedCount: this.dodgedCount,
         nearMissCount: this.nearMissCount,
         combo: this.combo,
         difficultyStage: this.difficultyStage,
         obstacleCount: this.obstacles.length,
+        obstacles: this.obstacles.map((o) => ({
+          side: o.side,
+          x: Math.round(o.container.x),
+          y: Math.round(o.container.y),
+          width: o.width,
+          height: o.height,
+        })),
         cleared: this.cleared,
       },
     });
