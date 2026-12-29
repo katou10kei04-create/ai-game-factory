@@ -1,9 +1,14 @@
 name = "ai-game-factory-telemetry"
 main = "src/index.ts"
-compatibility_date = "2025-03-01"
+compatibility_date = "2026-12-29"
 
-# D1 を作成したら以下を有効化して database_id を設定する
-# [[d1_databases]]
-# binding = "TELEMETRY_DB"
-# database_name = "ai-game-factory-db"
-# database_id = "<YOUR_D1_DATABASE_ID>"
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+[[d1_databases]]
+binding = "TELEMETRY_DB"
+database_name = "ai-game-factory-db"
+database_id = "b8e35914-71a2-440e-b7d3-328bbc3c0cc2"

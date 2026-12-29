@@ -1,3 +1,4 @@
+import { isTestMode } from './config';
 import {
   recordDebugEvent,
   type TelemetryEventName,
@@ -80,7 +81,8 @@ export class TelemetryClient {
 
     recordDebugEvent(record);
 
-    if (!ENDPOINT) {
+    // 自動テスト（?testMode=1）では本番D1にテストデータを混ぜない
+    if (!ENDPOINT || isTestMode()) {
       return;
     }
 
