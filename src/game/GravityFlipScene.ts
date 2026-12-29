@@ -8,6 +8,7 @@ import {
   spawnFloatingText,
   spawnShockwave,
 } from '../core/juice';
+import { hideShareOverlay, showShareOverlay } from '../core/share';
 import { SoundEngine } from '../core/sound';
 import { getTimeBucket, TelemetryClient } from '../core/telemetry';
 
@@ -141,6 +142,7 @@ export class GravityFlipScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.unbindInput?.();
       this.unbindAbandon?.();
+      hideShareOverlay();
     });
 
     this.syncHudAndState();
@@ -462,6 +464,7 @@ export class GravityFlipScene extends Phaser.Scene {
   }
 
   private startRound(isRetry: boolean): void {
+    hideShareOverlay();
     this.clearObstacles();
     this.clearTrails();
 
@@ -543,6 +546,23 @@ export class GravityFlipScene extends Phaser.Scene {
       `SCORE: ${this.score}  (BEST: ${this.bestScore})\nTIME: ${(this.elapsedMs / 1000).toFixed(1)}s\nDODGED: ${this.dodgedCount}  /  NEAR MISS: ${this.nearMissCount}`,
     );
     this.gameOverGroup.setVisible(true);
+
+    if (!this.testMode) {
+      showShareOverlay({
+        gameId: GAME_ID,
+        gameTitle: 'GRAVITY FLIP',
+        score: this.score,
+        cleared: didClear,
+        extraText: `回避${this.dodgedCount} / ニアミス${this.nearMissCount}`,
+        onShareClick: (channel) => {
+          this.telemetry.track('share_click', {
+            channel,
+            score: this.score,
+            cleared: didClear,
+          });
+        },
+      });
+    }
 
     this.telemetry.track('game_over', {
       score: this.score,

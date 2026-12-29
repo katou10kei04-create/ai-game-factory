@@ -8,6 +8,7 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'AI GAME FACTORY' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'GRAVITY FLIP' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'ORBIT TAP' })).toBeVisible();
     await expect(page.getByRole('link', { name: /Console/i })).toBeVisible();
 
     await page.goto('/?console=1');
@@ -86,6 +87,71 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     expect(eventNames).toContain('game_over');
     expect(eventNames).toContain('retry');
 
+    expect(errors).toEqual([]);
+  });
+
+  test('ORBIT TAP: 起動→タイミング操作→クリア終了→リトライが一周し、テレメトリが記録される', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        errors.push(`console.error: ${msg.text()}`);
+      }
+    });
+
+    await page.goto('/?game=orbit-tap-60&testMode=1');
+
+    const canvas = page.locator('canvas');
+    await expect(canvas).toBeVisible();
+
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    const centerX = box!.x + box!.width / 2;
+    const centerY = box!.y + box!.height / 2;
+
+    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'title');
+
+    // スタート
+    await page.mouse.click(centerX, centerY);
+    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'playing');
+
+    // ターゲットと重なるのを待って1回ヒットさせる
+    await page.waitForFunction(
+      () =>
+        ((window.__GAME_STATE__?.custom?.angleDiff as number) ?? 99) <=
+        ((window.__GAME_STATE__?.custom?.targetHalfArc as number) ?? 0.3),
+      { timeout: 5_000 },
+    );
+    await page.mouse.click(centerX, centerY);
+    await page.waitForFunction(
+      () => ((window.__GAME_STATE__?.custom?.hits as number) ?? 0) >= 1,
+    );
+
+    // タイムアップクリアまで待機
+    await page.waitForFunction(
+      () =>
+        window.__GAME_STATE__?.phase === 'gameover' &&
+        window.__GAME_STATE__?.custom?.cleared === true,
+      { timeout: 10_000 },
+    );
+
+    // リトライ
+    await page.mouse.click(centerX, centerY);
+    await page.waitForFunction(
+      () =>
+        window.__GAME_STATE__?.phase === 'playing' &&
+        window.__GAME_STATE__?.retryCount === 1,
+    );
+
+    const eventNames = await page.evaluate(() =>
+      (window.__GAME_EVENTS__ ?? []).map((e) => e.event),
+    );
+    expect(eventNames).toContain('page_open');
+    expect(eventNames).toContain('game_start');
+    expect(eventNames).toContain('game_over');
+    expect(eventNames).toContain('retry');
     expect(errors).toEqual([]);
   });
 });

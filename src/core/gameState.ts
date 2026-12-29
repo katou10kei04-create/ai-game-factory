@@ -17,6 +17,7 @@ export type TelemetryEventName =
   | 'game_start'
   | 'game_over'
   | 'retry'
+  | 'share_click'
   | 'session_abandon';
 
 export interface TelemetryEventRecord {

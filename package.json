@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test tests/smoke.spec.ts",
     "test:e2e:headed": "playwright test tests/smoke.spec.ts --headed",
-    "test:playtest": "playwright test tests/ai-playtest.spec.ts --project=desktop-chrome"
+    "test:playtest": "playwright test tests/ai-playtest.spec.ts --project=desktop-chrome",
+    "test:playtest:orbit": "playwright test tests/ai-playtest-orbit.spec.ts --project=desktop-chrome"
   },
   "dependencies": {
     "phaser": "^3.88.2"

@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import { GravityFlipScene } from '../game/GravityFlipScene';
+import { OrbitTapScene } from '../game/OrbitTapScene';
 
 export interface GameCatalogEntry {
   id: string;
@@ -34,6 +35,21 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
     createdAt: '2026-12-29',
     status: 'live',
     createScene: () => new GravityFlipScene(),
+  },
+  {
+    id: 'orbit-tap-60',
+    number: '#02',
+    title: 'ORBIT TAP',
+    tagline: '回転する光点がターゲットに重なった瞬間にタップ！連続ヒットでコンボを伸ばせ。',
+    prompt:
+      '回転する光のリングをタイミングよくタップしてコアを撃ち抜くゲーム。連続成功でスピードアップ＆コンボ倍率。1プレイ60秒以内。スマホ対応。',
+    hypothesis:
+      '回避型(#01)とは異なるタイミング＆コンボ中毒型。PERFECT演出と上昇音階で「あと1回だけ」のリトライ率を比較検証する。',
+    accentColor: '#a855f7',
+    tags: ['60秒タイミング', 'ワンタップ', 'PERFECTコンボ'],
+    createdAt: '2026-12-30',
+    status: 'live',
+    createScene: () => new OrbitTapScene(),
   },
 ];
 
