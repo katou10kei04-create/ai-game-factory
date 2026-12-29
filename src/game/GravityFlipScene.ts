@@ -2,6 +2,13 @@ import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, isTestMode } from '../core/config';
 import { publishGameState, type GamePhase } from '../core/gameState';
 import { bindPrimaryAction } from '../core/input';
+import {
+  ensureCommonTextures,
+  spawnBurst,
+  spawnFloatingText,
+  spawnShockwave,
+} from '../core/juice';
+import { SoundEngine } from '../core/sound';
 import { TelemetryClient } from '../core/telemetry';
 
 const GAME_ID = 'gravity-flip-60';
@@ -15,23 +22,32 @@ const LEFT_X = WALL_WIDTH + PLAYER_SIZE / 2 + 4;
 const RIGHT_X = GAME_WIDTH - WALL_WIDTH - PLAYER_SIZE / 2 - 4;
 
 type Side = 'left' | 'right';
+type ObstacleSide = Side | 'center';
 
 interface Obstacle {
-  rect: Phaser.GameObjects.Rectangle;
-  glow: Phaser.GameObjects.Rectangle;
-  side: Side | 'center';
+  container: Phaser.GameObjects.Container;
+  side: ObstacleSide;
   passed: boolean;
+  nearMissed: boolean;
   width: number;
   height: number;
 }
 
+interface PendingSpawn {
+  delayMs: number;
+  side: ObstacleSide;
+  widthRatio?: number;
+}
+
 /**
  * 1本目: 重力を切り替えて障害物を避けるゲーム（1プレイ60秒・スマホ対応）
- * - タップ / クリック / Space / Enter で重力を左右反転
- * - 上から迫る障害物を避け続け、60秒生存でクリア
+ * - Web Audio プロシージャルSE / 着地スパーク / ヒットストップ
+ * - ニアミス（Graze）＆コンボ倍率によるリスク＆リターン
+ * - 60秒の起承転結（4フェーズ難易度カーブ）
  */
 export class GravityFlipScene extends Phaser.Scene {
   private readonly telemetry = new TelemetryClient(GAME_ID);
+  private readonly soundEngine = new SoundEngine();
   private readonly testMode = isTestMode();
   private readonly roundDurationMs = this.testMode
     ? TEST_DURATION_MS
@@ -47,19 +63,35 @@ export class GravityFlipScene extends Phaser.Scene {
   private gravitySide: Side = 'left';
   private playerX = LEFT_X;
   private playerVx = 0;
+  private isGrounded = true;
   private flipCount = 0;
   private dodgedCount = 0;
+  private nearMissCount = 0;
+  private combo = 0;
+  private comboDecayMs = 0;
+
+  private difficultyStage = 1;
+  private hitstopMs = 0;
+  private pendingDeath = false;
+  private gameOverAtMs = 0;
 
   private spawnTimerMs = 0;
   private lastSpawnSide: Side = 'right';
+  private spawnQueue: PendingSpawn[] = [];
   private obstacles: Obstacle[] = [];
   private speedLines: Phaser.GameObjects.Rectangle[] = [];
   private trails: Phaser.GameObjects.Rectangle[] = [];
 
-  private player!: Phaser.GameObjects.Rectangle;
+  private leftEdge!: Phaser.GameObjects.Rectangle;
+  private rightEdge!: Phaser.GameObjects.Rectangle;
+  private playerContainer!: Phaser.GameObjects.Container;
+  private playerBody!: Phaser.GameObjects.Rectangle;
   private playerCore!: Phaser.GameObjects.Rectangle;
+
   private scoreText!: Phaser.GameObjects.Text;
   private timerText!: Phaser.GameObjects.Text;
+  private comboText!: Phaser.GameObjects.Text;
+  private muteButton!: Phaser.GameObjects.Text;
   private progressBarBg!: Phaser.GameObjects.Rectangle;
   private progressBarFill!: Phaser.GameObjects.Rectangle;
 
@@ -68,19 +100,27 @@ export class GravityFlipScene extends Phaser.Scene {
   private overHeading!: Phaser.GameObjects.Text;
   private resultText!: Phaser.GameObjects.Text;
   private unbindInput?: () => void;
+  private suppressNextAction = false;
 
   constructor() {
     super('GravityFlipScene');
   }
 
   create(): void {
+    ensureCommonTextures(this);
     this.cameras.main.setBackgroundColor('#090d1a');
     this.createArenaVisuals();
     this.createPlayer();
     this.createHud();
     this.createOverlays();
 
-    this.unbindInput = bindPrimaryAction(this, () => this.handlePrimaryAction());
+    this.unbindInput = bindPrimaryAction(this, () => {
+      if (this.suppressNextAction) {
+        this.suppressNextAction = false;
+        return;
+      }
+      this.handlePrimaryAction();
+    });
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.unbindInput?.();
     });
@@ -89,22 +129,33 @@ export class GravityFlipScene extends Phaser.Scene {
   }
 
   private createArenaVisuals(): void {
-    // 背景スピードライン
-    for (let i = 0; i < 14; i++) {
-      const line = this.add.rectangle(
-        Phaser.Math.Between(WALL_WIDTH + 16, GAME_WIDTH - WALL_WIDTH - 16),
-        Phaser.Math.Between(0, GAME_HEIGHT),
-        2,
-        Phaser.Math.Between(28, 70),
-        0x1e293b,
-        0.7,
-      );
+    // 縦の微かなレーンガイドライン
+    for (let x = WALL_WIDTH + 48; x < GAME_WIDTH - WALL_WIDTH; x += 48) {
+      this.add
+        .rectangle(x, GAME_HEIGHT / 2, 1, GAME_HEIGHT, 0x1e293b, 0.35)
+        .setDepth(0);
+    }
+
+    // 背景スピードライン（パララックス2層）
+    for (let i = 0; i < 18; i++) {
+      const fast = i % 2 === 0;
+      const line = this.add
+        .rectangle(
+          Phaser.Math.Between(WALL_WIDTH + 14, GAME_WIDTH - WALL_WIDTH - 14),
+          Phaser.Math.Between(0, GAME_HEIGHT),
+          fast ? 2 : 1,
+          Phaser.Math.Between(fast ? 34 : 18, fast ? 76 : 40),
+          fast ? 0x334155 : 0x1e293b,
+          fast ? 0.65 : 0.45,
+        )
+        .setDepth(1);
+      line.setData('speedFactor', fast ? 0.85 : 0.45);
       this.speedLines.push(line);
     }
 
     // 左右の壁
     this.add
-      .rectangle(WALL_WIDTH / 2, GAME_HEIGHT / 2, WALL_WIDTH, GAME_HEIGHT, 0x162033)
+      .rectangle(WALL_WIDTH / 2, GAME_HEIGHT / 2, WALL_WIDTH, GAME_HEIGHT, 0x111a2e)
       .setDepth(2);
     this.add
       .rectangle(
@@ -112,34 +163,37 @@ export class GravityFlipScene extends Phaser.Scene {
         GAME_HEIGHT / 2,
         WALL_WIDTH,
         GAME_HEIGHT,
-        0x162033,
+        0x111a2e,
       )
       .setDepth(2);
 
     // 壁のネオンエッジ
-    this.add
-      .rectangle(WALL_WIDTH, GAME_HEIGHT / 2, 3, GAME_HEIGHT, 0x38bdf8, 0.85)
+    this.leftEdge = this.add
+      .rectangle(WALL_WIDTH, GAME_HEIGHT / 2, 3, GAME_HEIGHT, 0x38bdf8, 0.9)
       .setDepth(3);
-    this.add
+    this.rightEdge = this.add
       .rectangle(
         GAME_WIDTH - WALL_WIDTH,
         GAME_HEIGHT / 2,
         3,
         GAME_HEIGHT,
         0xf472b6,
-        0.85,
+        0.9,
       )
       .setDepth(3);
   }
 
   private createPlayer(): void {
-    this.player = this.add
-      .rectangle(this.playerX, PLAYER_Y, PLAYER_SIZE, PLAYER_SIZE, 0x38bdf8)
-      .setStrokeStyle(3, 0xe0f2fe)
-      .setDepth(6);
+    this.playerBody = this.add
+      .rectangle(0, 0, PLAYER_SIZE, PLAYER_SIZE, 0x38bdf8)
+      .setStrokeStyle(3, 0xe0f2fe);
 
     this.playerCore = this.add
-      .rectangle(this.playerX, PLAYER_Y, 10, 10, 0xffffff)
+      .rectangle(0, 0, 10, 10, 0xffffff)
+      .setAngle(45);
+
+    this.playerContainer = this.add
+      .container(this.playerX, PLAYER_Y, [this.playerBody, this.playerCore])
       .setDepth(7);
   }
 
@@ -156,37 +210,63 @@ export class GravityFlipScene extends Phaser.Scene {
     this.scoreText = this.add
       .text(38, 30, 'SCORE 0', {
         fontFamily: 'system-ui, sans-serif',
-        fontSize: '22px',
+        fontSize: '21px',
         fontStyle: 'bold',
         color: '#f8fafc',
       })
       .setDepth(10);
 
-    this.timerText = this.add
-      .text(GAME_WIDTH - 38, 30, '60.0s', {
+    this.comboText = this.add
+      .text(38, 56, '', {
         fontFamily: 'system-ui, sans-serif',
-        fontSize: '22px',
+        fontSize: '15px',
+        fontStyle: 'bold',
+        color: '#fbbf24',
+      })
+      .setDepth(10);
+
+    this.timerText = this.add
+      .text(GAME_WIDTH - 72, 30, '60.0s', {
+        fontFamily: 'system-ui, sans-serif',
+        fontSize: '21px',
         fontStyle: 'bold',
         color: '#38bdf8',
       })
       .setOrigin(1, 0)
       .setDepth(10);
+
+    // ミュート切替ボタン（タップしても重力反転しないよう伝播を抑制）
+    this.muteButton = this.add
+      .text(GAME_WIDTH - 36, 28, '🔊', {
+        fontFamily: 'system-ui, sans-serif',
+        fontSize: '20px',
+      })
+      .setOrigin(1, 0)
+      .setDepth(25)
+      .setInteractive({ useHandCursor: true });
+
+    this.muteButton.on('pointerdown', () => {
+      this.suppressNextAction = true;
+      const muted = this.soundEngine.toggleMute();
+      this.muteButton.setText(muted ? '🔇' : '🔊');
+    });
   }
 
   private createOverlays(): void {
     // タイトル画面
-    const titleBackdrop = this.add.rectangle(
-      GAME_WIDTH / 2,
-      GAME_HEIGHT * 0.42,
-      GAME_WIDTH - 68,
-      260,
-      0x0f172a,
-      0.86,
-    );
-    titleBackdrop.setStrokeStyle(2, 0x38bdf8, 0.6);
+    const titleBackdrop = this.add
+      .rectangle(
+        GAME_WIDTH / 2,
+        GAME_HEIGHT * 0.42,
+        GAME_WIDTH - 64,
+        280,
+        0x0f172a,
+        0.88,
+      )
+      .setStrokeStyle(2, 0x38bdf8, 0.7);
 
     const titleHeading = this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT * 0.34, 'GRAVITY FLIP', {
+      .text(GAME_WIDTH / 2, GAME_HEIGHT * 0.33, 'GRAVITY FLIP', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '34px',
         fontStyle: 'bold',
@@ -197,11 +277,11 @@ export class GravityFlipScene extends Phaser.Scene {
     const titleSub = this.add
       .text(
         GAME_WIDTH / 2,
-        GAME_HEIGHT * 0.44,
-        'タップ / Space で重力を左右反転\n障害物をかわして 60秒 生き残れ！',
+        GAME_HEIGHT * 0.43,
+        'タップ / Space で重力を左右反転\nギリギリ回避で NEAR MISS コンボ！\n60秒間 生き残れ！',
         {
           fontFamily: 'system-ui, sans-serif',
-          fontSize: '16px',
+          fontSize: '15px',
           color: '#cbd5e1',
           align: 'center',
           lineSpacing: 8,
@@ -210,7 +290,7 @@ export class GravityFlipScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     const startPrompt = this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT * 0.53, '▶ タップしてスタート', {
+      .text(GAME_WIDTH / 2, GAME_HEIGHT * 0.54, '▶ タップしてスタート', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '19px',
         fontStyle: 'bold',
@@ -221,7 +301,7 @@ export class GravityFlipScene extends Phaser.Scene {
     this.tweens.add({
       targets: startPrompt,
       alpha: 0.35,
-      duration: 650,
+      duration: 620,
       yoyo: true,
       repeat: -1,
     });
@@ -231,18 +311,19 @@ export class GravityFlipScene extends Phaser.Scene {
       .setDepth(20);
 
     // ゲームオーバー / クリア画面
-    const overBackdrop = this.add.rectangle(
-      GAME_WIDTH / 2,
-      GAME_HEIGHT * 0.44,
-      GAME_WIDTH - 68,
-      270,
-      0x0f172a,
-      0.9,
-    );
-    overBackdrop.setStrokeStyle(2, 0xfbbf24, 0.7);
+    const overBackdrop = this.add
+      .rectangle(
+        GAME_WIDTH / 2,
+        GAME_HEIGHT * 0.44,
+        GAME_WIDTH - 64,
+        290,
+        0x0f172a,
+        0.92,
+      )
+      .setStrokeStyle(2, 0xfbbf24, 0.75);
 
     this.overHeading = this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT * 0.34, 'GAME OVER', {
+      .text(GAME_WIDTH / 2, GAME_HEIGHT * 0.33, 'GAME OVER', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '34px',
         fontStyle: 'bold',
@@ -253,7 +334,7 @@ export class GravityFlipScene extends Phaser.Scene {
     this.resultText = this.add
       .text(GAME_WIDTH / 2, GAME_HEIGHT * 0.45, '', {
         fontFamily: 'system-ui, sans-serif',
-        fontSize: '20px',
+        fontSize: '18px',
         color: '#f8fafc',
         align: 'center',
         lineSpacing: 8,
@@ -261,7 +342,7 @@ export class GravityFlipScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     const retryHint = this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT * 0.56, '↻ タップ / Space でリトライ', {
+      .text(GAME_WIDTH / 2, GAME_HEIGHT * 0.57, '↻ タップ / Space でリトライ', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '18px',
         fontStyle: 'bold',
@@ -276,42 +357,90 @@ export class GravityFlipScene extends Phaser.Scene {
   }
 
   private handlePrimaryAction(): void {
+    this.soundEngine.unlock();
+
     if (this.phase === 'title') {
       this.startRound(false);
       return;
     }
 
     if (this.phase === 'playing') {
+      if (this.pendingDeath) return;
       this.flipGravity();
       return;
     }
 
     if (this.phase === 'gameover') {
+      // スマホでの連打による誤リトライを防止（テストモード時は即リトライ可）
+      const cooldownMs = this.testMode ? 0 : 350;
+      if (this.time.now - this.gameOverAtMs < cooldownMs) {
+        return;
+      }
       this.retryCount += 1;
       this.startRound(true);
     }
   }
 
   private flipGravity(): void {
+    const previousSide = this.gravitySide;
     this.gravitySide = this.gravitySide === 'left' ? 'right' : 'left';
     this.flipCount += 1;
+    this.isGrounded = false;
 
-    // 進行方向へ初速を与え、キレのある重力切替を実現
-    this.playerVx = this.gravitySide === 'right' ? 920 : -920;
+    // 進行方向へキレのある初速を与える
+    this.playerVx = this.gravitySide === 'right' ? 980 : -980;
 
-    // 反転時の色とスケール演出
+    // ニアミス判定：障害物がプレイヤー直上（ギリギリ）にある状態で回避した場合
+    this.checkFlipNearMiss(previousSide);
+
     const tint = this.gravitySide === 'left' ? 0x38bdf8 : 0xf472b6;
-    this.player.setFillStyle(tint);
-    this.player.setScale(1.28, 0.78);
+    this.playerBody.setFillStyle(tint);
+    this.playerContainer.setScale(1.32, 0.74);
     this.tweens.add({
-      targets: this.player,
+      targets: this.playerContainer,
       scaleX: 1,
       scaleY: 1,
       duration: 140,
       ease: 'Quad.easeOut',
     });
 
+    this.soundEngine.playFlip(this.gravitySide === 'right');
     this.syncHudAndState();
+  }
+
+  private checkFlipNearMiss(departedSide: Side): void {
+    for (const obs of this.obstacles) {
+      if (obs.nearMissed || obs.passed) continue;
+      if (obs.side !== departedSide) continue;
+
+      const dy = PLAYER_Y - obs.container.y;
+      // プレイヤーの少し上（24〜115px）まで迫っていた障害物を寸前で回避したらニアミス！
+      if (dy > 20 && dy < 120) {
+        obs.nearMissed = true;
+        this.triggerNearMiss();
+        break;
+      }
+    }
+  }
+
+  private triggerNearMiss(): void {
+    this.nearMissCount += 1;
+    this.combo += 1;
+    this.comboDecayMs = 4_500;
+
+    const bonus = 50 * Math.min(this.combo, 5);
+    this.score += bonus;
+
+    this.soundEngine.playNearMiss(this.combo);
+    spawnShockwave(this, this.playerX, PLAYER_Y, 0xfbbf24, 52);
+    spawnFloatingText(
+      this,
+      this.playerX,
+      PLAYER_Y - 26,
+      this.combo > 1 ? `NEAR MISS! +${bonus} x${this.combo}` : `NEAR MISS! +${bonus}`,
+      '#fbbf24',
+      '17px',
+    );
   }
 
   private startRound(isRetry: boolean): void {
@@ -324,17 +453,31 @@ export class GravityFlipScene extends Phaser.Scene {
     this.cleared = false;
     this.flipCount = 0;
     this.dodgedCount = 0;
-    this.spawnTimerMs = 450;
+    this.nearMissCount = 0;
+    this.combo = 0;
+    this.comboDecayMs = 0;
+    this.difficultyStage = 1;
+    this.hitstopMs = 0;
+    this.pendingDeath = false;
+    this.spawnTimerMs = 480;
+    this.spawnQueue = [];
 
     this.gravitySide = 'left';
     this.playerX = LEFT_X;
     this.playerVx = 0;
-    this.player.setPosition(this.playerX, PLAYER_Y);
-    this.player.setFillStyle(0x38bdf8);
-    this.playerCore.setPosition(this.playerX, PLAYER_Y);
+    this.isGrounded = true;
+
+    this.cameras.main.setBackgroundColor('#090d1a');
+    this.progressBarFill.setFillStyle(0x38bdf8);
+    this.playerContainer.setVisible(true);
+    this.playerContainer.setPosition(this.playerX, PLAYER_Y);
+    this.playerContainer.setAngle(0);
+    this.playerBody.setFillStyle(0x38bdf8);
 
     this.titleGroup.setVisible(false);
     this.gameOverGroup.setVisible(false);
+
+    this.soundEngine.playStart();
 
     if (isRetry) {
       this.telemetry.track('retry', { retryCount: this.retryCount });
@@ -347,24 +490,41 @@ export class GravityFlipScene extends Phaser.Scene {
     this.syncHudAndState();
   }
 
+  private beginDeathSequence(): void {
+    if (this.pendingDeath) return;
+    this.pendingDeath = true;
+    this.hitstopMs = 85;
+    this.soundEngine.playHit();
+    this.cameras.main.flash(110, 248, 113, 113, true);
+  }
+
   private finishRound(didClear: boolean): void {
     this.phase = 'gameover';
+    this.pendingDeath = false;
     this.cleared = didClear;
+    this.gameOverAtMs = this.time.now;
+
     if (didClear) {
-      this.score += 500; // 60秒完走ボーナス
+      this.score += 500;
+      this.soundEngine.playClear();
+      spawnBurst(this, GAME_WIDTH * 0.3, GAME_HEIGHT * 0.3, 0x34d399, 22, [100, 280]);
+      spawnBurst(this, GAME_WIDTH * 0.7, GAME_HEIGHT * 0.28, 0x38bdf8, 22, [100, 280]);
+      spawnBurst(this, GAME_WIDTH * 0.5, GAME_HEIGHT * 0.24, 0xfbbf24, 26, [120, 300]);
+    } else {
+      this.playerContainer.setVisible(false);
+      spawnBurst(this, this.playerX, PLAYER_Y, 0xf87171, 26, [110, 320]);
+      spawnShockwave(this, this.playerX, PLAYER_Y, 0xf87171, 72);
+      this.cameras.main.shake(220, 0.014);
     }
+
     this.bestScore = Math.max(this.bestScore, this.score);
 
     this.overHeading.setText(didClear ? '60s CLEAR!' : 'GAME OVER');
     this.overHeading.setColor(didClear ? '#34d399' : '#f87171');
     this.resultText.setText(
-      `SCORE: ${this.score}\nBEST: ${this.bestScore}\nTIME: ${(this.elapsedMs / 1000).toFixed(1)}s`,
+      `SCORE: ${this.score}  (BEST: ${this.bestScore})\nTIME: ${(this.elapsedMs / 1000).toFixed(1)}s\nDODGED: ${this.dodgedCount}  /  NEAR MISS: ${this.nearMissCount}`,
     );
     this.gameOverGroup.setVisible(true);
-
-    if (!didClear) {
-      this.cameras.main.shake(180, 0.012);
-    }
 
     this.telemetry.track('game_over', {
       score: this.score,
@@ -373,53 +533,121 @@ export class GravityFlipScene extends Phaser.Scene {
       cleared: didClear,
       flipCount: this.flipCount,
       dodgedCount: this.dodgedCount,
+      nearMissCount: this.nearMissCount,
       reason: didClear ? 'survived_60s' : 'obstacle_hit',
     });
 
     this.syncHudAndState();
   }
 
-  private spawnObstacle(progress: number): void {
-    // テストモードでは衝突で即死しないよう障害物を出さず、タイマー完走まで安全に動作検証する
-    if (this.testMode) {
+  private updateDifficultyStage(): void {
+    if (this.testMode) return;
+    const sec = this.elapsedMs / 1000;
+    let nextStage = 1;
+    if (sec >= 50) nextStage = 4;
+    else if (sec >= 35) nextStage = 3;
+    else if (sec >= 15) nextStage = 2;
+
+    if (nextStage > this.difficultyStage) {
+      this.difficultyStage = nextStage;
+      this.soundEngine.playPhaseUp();
+
+      if (nextStage === 2) {
+        this.cameras.main.setBackgroundColor('#0c1226');
+        this.progressBarFill.setFillStyle(0x818cf8);
+        spawnFloatingText(this, GAME_WIDTH / 2, GAME_HEIGHT * 0.32, 'SPEED UP!', '#818cf8', '24px');
+      } else if (nextStage === 3) {
+        this.cameras.main.setBackgroundColor('#160d26');
+        this.progressBarFill.setFillStyle(0xe879f9);
+        spawnFloatingText(this, GAME_WIDTH / 2, GAME_HEIGHT * 0.32, 'OVERDRIVE!', '#e879f9', '26px');
+      } else if (nextStage === 4) {
+        this.cameras.main.setBackgroundColor('#1f0d1b');
+        this.progressBarFill.setFillStyle(0xfb7185);
+        spawnFloatingText(this, GAME_WIDTH / 2, GAME_HEIGHT * 0.32, 'FINAL 10s!', '#fb7185', '28px');
+      }
+    }
+  }
+
+  private scheduleNextPattern(progress: number): void {
+    if (this.testMode) return;
+
+    const altSide = (): Side => {
+      this.lastSpawnSide = this.lastSpawnSide === 'left' ? 'right' : 'left';
+      return this.lastSpawnSide;
+    };
+
+    const roll = Math.random();
+
+    // Stage 2以降: 交互リズムの2連パターンで手触りにリズム感を与える
+    if (this.difficultyStage >= 2 && roll < 0.36) {
+      const first = altSide();
+      const second = altSide();
+      this.spawnObstacle(first, 0.48 + progress * 0.08);
+      this.spawnQueue.push({
+        delayMs: Math.max(290, 420 - progress * 110),
+        side: second,
+        widthRatio: 0.48 + progress * 0.08,
+      });
       return;
     }
 
-    const playableWidth = GAME_WIDTH - WALL_WIDTH * 2;
-    const minW = Math.round(playableWidth * 0.42);
-    const maxW = Math.round(playableWidth * (0.52 + progress * 0.12));
-    const width = Phaser.Math.Between(minW, maxW);
-    const height = Phaser.Math.Between(24, 34);
+    // Stage 3以降: 中央浮遊エネルギーバリアで視覚的変化を作る
+    if (this.difficultyStage >= 3 && roll < 0.54) {
+      this.spawnObstacle('center', 0.34);
+      return;
+    }
 
-    // 同じ側に連続しすぎないよう交互寄りのランダム
+    // 通常単発（交互寄りランダム）
     const side: Side =
-      Math.random() < 0.72
-        ? this.lastSpawnSide === 'left'
-          ? 'right'
-          : 'left'
-        : this.lastSpawnSide;
-    this.lastSpawnSide = side;
+      Math.random() < 0.74 ? altSide() : this.lastSpawnSide;
+    this.spawnObstacle(side, 0.44 + progress * 0.14);
+  }
 
-    const x =
-      side === 'left'
-        ? WALL_WIDTH + width / 2
-        : GAME_WIDTH - WALL_WIDTH - width / 2;
+  private spawnObstacle(side: ObstacleSide, widthRatio: number): void {
+    if (this.testMode) return;
+
+    const playableWidth = GAME_WIDTH - WALL_WIDTH * 2;
+    const width = Math.round(playableWidth * widthRatio);
+    const height = side === 'center' ? 26 : Phaser.Math.Between(24, 34);
+
+    let x = GAME_WIDTH / 2;
+    if (side === 'left') {
+      x = WALL_WIDTH + width / 2;
+    } else if (side === 'right') {
+      x = GAME_WIDTH - WALL_WIDTH - width / 2;
+    }
+
     const y = -height;
-    const color = side === 'left' ? 0xfb923c : 0xf43f5e;
+    const color =
+      side === 'left' ? 0xfb923c : side === 'right' ? 0xf43f5e : 0xa855f7;
 
-    const glow = this.add
-      .rectangle(x, y, width + 6, height + 6, color, 0.22)
-      .setDepth(4);
-    const rect = this.add
-      .rectangle(x, y, width, height, color)
-      .setStrokeStyle(2, 0xfef2f2, 0.85)
-      .setDepth(5);
+    // プロシージャル・ハザードバリア（警告斜線＋グロー外枠）
+    const g = this.add.graphics();
+    g.fillStyle(color, 0.22);
+    g.fillRoundedRect(-width / 2 - 4, -height / 2 - 4, width + 8, height + 8, 6);
+    g.fillStyle(color, 0.95);
+    g.fillRoundedRect(-width / 2, -height / 2, width, height, 4);
+
+    // 警告斜線ストライプ
+    g.lineStyle(3, 0x090d1a, 0.35);
+    for (let sx = -width / 2 + 8; sx < width / 2; sx += 16) {
+      g.beginPath();
+      g.moveTo(sx, -height / 2 + 2);
+      g.lineTo(sx - 8, height / 2 - 2);
+      g.strokePath();
+    }
+
+    // ハイライトエッジ
+    g.lineStyle(2, 0xfef2f2, 0.85);
+    g.strokeRoundedRect(-width / 2, -height / 2, width, height, 4);
+
+    const container = this.add.container(x, y, [g]).setDepth(5);
 
     this.obstacles.push({
-      rect,
-      glow,
+      container,
       side,
       passed: false,
+      nearMissed: false,
       width,
       height,
     });
@@ -428,13 +656,20 @@ export class GravityFlipScene extends Phaser.Scene {
   private spawnTrail(): void {
     const color = this.gravitySide === 'left' ? 0x38bdf8 : 0xf472b6;
     const trail = this.add
-      .rectangle(this.playerX, PLAYER_Y, PLAYER_SIZE * 0.72, PLAYER_SIZE * 0.72, color, 0.45)
+      .rectangle(
+        this.playerX,
+        PLAYER_Y,
+        PLAYER_SIZE * 0.72,
+        PLAYER_SIZE * 0.72,
+        color,
+        0.45,
+      )
       .setDepth(5);
     this.trails.push(trail);
     this.tweens.add({
       targets: trail,
       alpha: 0,
-      scale: 0.3,
+      scale: 0.25,
       duration: 180,
       onComplete: () => {
         trail.destroy();
@@ -445,8 +680,7 @@ export class GravityFlipScene extends Phaser.Scene {
 
   private clearObstacles(): void {
     for (const obs of this.obstacles) {
-      obs.rect.destroy();
-      obs.glow.destroy();
+      obs.container.destroy();
     }
     this.obstacles = [];
   }
@@ -459,17 +693,27 @@ export class GravityFlipScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    // ヒットストップ処理（衝突の瞬間を一瞬止めて手触りを強調）
+    if (this.hitstopMs > 0) {
+      this.hitstopMs -= delta;
+      if (this.hitstopMs <= 0 && this.pendingDeath) {
+        this.finishRound(false);
+      }
+      return;
+    }
+
     const dt = Math.min(delta, 50) / 1000;
     const progress = Math.min(1, this.elapsedMs / this.roundDurationMs);
     const scrollSpeed =
-      this.phase === 'playing' ? 320 + progress * 240 : 120;
+      this.phase === 'playing' ? 330 + progress * 290 : 120;
 
     // 背景スピードライン更新
     for (const line of this.speedLines) {
-      line.y += scrollSpeed * 0.65 * dt;
+      const factor = (line.getData('speedFactor') as number) ?? 0.65;
+      line.y += scrollSpeed * factor * dt;
       if (line.y > GAME_HEIGHT + 40) {
         line.y = -40;
-        line.x = Phaser.Math.Between(WALL_WIDTH + 16, GAME_WIDTH - WALL_WIDTH - 16);
+        line.x = Phaser.Math.Between(WALL_WIDTH + 14, GAME_WIDTH - WALL_WIDTH - 14);
       }
     }
 
@@ -478,71 +722,118 @@ export class GravityFlipScene extends Phaser.Scene {
     }
 
     this.elapsedMs += delta;
+    this.updateDifficultyStage();
+
+    // コンボの自然減衰
+    if (this.combo > 0) {
+      this.comboDecayMs -= delta;
+      if (this.comboDecayMs <= 0) {
+        this.combo = 0;
+      }
+    }
+
     const remaining = Math.max(0, this.roundDurationMs - this.elapsedMs);
 
     // プレイヤー横移動（重力加速度）
-    const accel = this.gravitySide === 'right' ? 4200 : -4200;
+    const accel = this.gravitySide === 'right' ? 4600 : -4600;
     this.playerVx += accel * dt;
     const prevX = this.playerX;
     this.playerX += this.playerVx * dt;
 
+    let justLanded = false;
     if (this.playerX <= LEFT_X) {
+      if (!this.isGrounded) justLanded = true;
       this.playerX = LEFT_X;
       this.playerVx = 0;
+      this.isGrounded = true;
     } else if (this.playerX >= RIGHT_X) {
+      if (!this.isGrounded) justLanded = true;
       this.playerX = RIGHT_X;
       this.playerVx = 0;
+      this.isGrounded = true;
+    }
+
+    if (justLanded) {
+      this.soundEngine.playLand();
+      const wallX = this.gravitySide === 'left' ? WALL_WIDTH : GAME_WIDTH - WALL_WIDTH;
+      const wallColor = this.gravitySide === 'left' ? 0x38bdf8 : 0xf472b6;
+      spawnBurst(this, wallX, PLAYER_Y, wallColor, 8, [60, 160]);
+      // 壁エッジが一瞬光る
+      const edge = this.gravitySide === 'left' ? this.leftEdge : this.rightEdge;
+      edge.setScale(2.5, 1);
+      this.tweens.add({
+        targets: edge,
+        scaleX: 1,
+        duration: 140,
+      });
+      // 着地スカッシュ
+      this.playerContainer.setScale(0.78, 1.24);
+      this.tweens.add({
+        targets: this.playerContainer,
+        scaleX: 1,
+        scaleY: 1,
+        duration: 110,
+        ease: 'Quad.easeOut',
+      });
     }
 
     if (Math.abs(this.playerX - prevX) > 3) {
       this.spawnTrail();
     }
 
-    this.player.setPosition(this.playerX, PLAYER_Y);
-    this.playerCore.setPosition(this.playerX, PLAYER_Y);
+    this.playerContainer.setPosition(this.playerX, PLAYER_Y);
+    this.playerContainer.setAngle(
+      this.isGrounded ? 0 : Phaser.Math.Clamp(this.playerVx * 0.02, -16, 16),
+    );
+    this.playerCore.angle += 240 * dt;
 
-    // 障害物スポーン（後半ほどテンポアップ）
+    // 予約パターンキュー処理
+    for (let i = this.spawnQueue.length - 1; i >= 0; i--) {
+      this.spawnQueue[i].delayMs -= delta;
+      if (this.spawnQueue[i].delayMs <= 0) {
+        const item = this.spawnQueue.splice(i, 1)[0];
+        this.spawnObstacle(item.side, item.widthRatio ?? 0.48);
+      }
+    }
+
+    // 障害物スポーン
     this.spawnTimerMs -= delta;
     if (this.spawnTimerMs <= 0) {
-      this.spawnObstacle(progress);
-      const baseInterval = 880 - progress * 340;
+      this.scheduleNextPattern(progress);
+      const baseInterval = 860 - progress * 350;
       this.spawnTimerMs = Phaser.Math.Between(
-        Math.round(baseInterval * 0.85),
-        Math.round(baseInterval * 1.15),
+        Math.round(baseInterval * 0.86),
+        Math.round(baseInterval * 1.12),
       );
     }
 
     // 障害物移動・通過スコア・当たり判定
-    const hitHalf = PLAYER_SIZE * 0.42; // 少し優しめの当たり判定で爽快感を出す
+    const hitHalf = PLAYER_SIZE * 0.4; // 少し優しめの判定で納得感と爽快感を両立
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
       const obs = this.obstacles[i];
-      obs.rect.y += scrollSpeed * dt;
-      obs.glow.y = obs.rect.y;
+      obs.container.y += scrollSpeed * dt;
 
-      // 当たり判定（AABB）
-      const dx = Math.abs(this.playerX - obs.rect.x);
-      const dy = Math.abs(PLAYER_Y - obs.rect.y);
+      const dx = Math.abs(this.playerX - obs.container.x);
+      const dy = Math.abs(PLAYER_Y - obs.container.y);
       if (dx < hitHalf + obs.width / 2 && dy < hitHalf + obs.height / 2) {
-        this.finishRound(false);
+        this.beginDeathSequence();
         return;
       }
 
-      // 通過ボーナス
-      if (!obs.passed && obs.rect.y > PLAYER_Y + PLAYER_SIZE) {
+      if (!obs.passed && obs.container.y > PLAYER_Y + PLAYER_SIZE) {
         obs.passed = true;
         this.dodgedCount += 1;
         this.score += 25;
+        this.soundEngine.playPass();
       }
 
-      // 画面外で破棄
-      if (obs.rect.y > GAME_HEIGHT + 60) {
-        obs.rect.destroy();
-        obs.glow.destroy();
+      if (obs.container.y > GAME_HEIGHT + 60) {
+        obs.container.destroy();
         this.obstacles.splice(i, 1);
       }
     }
 
-    // 時間経過スコア（1秒あたり10点ベース）
+    // 時間経過スコア
     const timeScore = Math.floor(this.elapsedMs / 100);
     this.score = Math.max(this.score, timeScore + this.dodgedCount * 25);
 
@@ -572,6 +863,9 @@ export class GravityFlipScene extends Phaser.Scene {
     this.progressBarFill.width = this.progressBarBg.width * progress;
     this.scoreText.setText(`SCORE ${this.score}`);
     this.timerText.setText(`${(remainingMs / 1000).toFixed(1)}s`);
+    this.comboText.setText(
+      this.combo > 0 ? `NEAR MISS COMBO x${this.combo}` : '',
+    );
 
     publishGameState({
       gameId: GAME_ID,
@@ -587,6 +881,9 @@ export class GravityFlipScene extends Phaser.Scene {
         playerX: Math.round(this.playerX),
         flipCount: this.flipCount,
         dodgedCount: this.dodgedCount,
+        nearMissCount: this.nearMissCount,
+        combo: this.combo,
+        difficultyStage: this.difficultyStage,
         obstacleCount: this.obstacles.length,
         cleared: this.cleared,
       },
