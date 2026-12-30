@@ -596,6 +596,8 @@ export function mountBlindLeftRight(root: HTMLElement): void {
       btn.addEventListener('click', async () => {
         const nextRole = btn.dataset.role as RoleMode;
         if (nextRole === role) return;
+        sound.unlock();
+        sound.playUiClick();
         role = nextRole;
         hideShareOverlay();
         if (role === 'choose') resetChoose();
@@ -605,6 +607,8 @@ export function mountBlindLeftRight(root: HTMLElement): void {
     });
 
     root.querySelector('#blr-course-select')?.addEventListener('change', async (e) => {
+      sound.unlock();
+      sound.playUiClick();
       selectedCourseIndex = Number((e.target as HTMLSelectElement).value);
       if (role === 'choose') resetChoose();
       if (role === 'predict') await resetPredict();
@@ -751,26 +755,28 @@ export function mountBlindLeftRight(root: HTMLElement): void {
     }
 
     const fast = getOptions().reducedMotion;
-    // Phase 1: タメ（箱が震えて開く寸前）
+    // Phase 1: タメ（箱が震えてドラムロール！）
     animState = 'charging';
-    sound.playCharge();
+    sound.playDrumroll(fast ? 0.12 : 0.36);
     triggerHaptic(14);
     render();
 
     timers.push(
       window.setTimeout(() => {
-        // Phase 2: 中央にドーン！！
+        // Phase 2: パカッ！→ 中央にドーン！！
         animState = 'spotlight';
         spotlightData = {
           picked,
           missed,
           banner: picked.chaos ? '💥 うわっ！カオス罠!!' : '✨ ナイス神引き!!',
         };
+        sound.playClocheOpen();
         if (picked.chaos) {
-          sound.playHit();
-          triggerHaptic([20, 30, 20]);
+          sound.playChaosGag();
+          triggerHaptic([24, 30, 24]);
         } else {
-          sound.playRarityReveal('RARE');
+          sound.playHeavenJackpot();
+          triggerHaptic(14);
         }
         render();
       }, fast ? 100 : 380),
@@ -836,9 +842,11 @@ export function mountBlindLeftRight(root: HTMLElement): void {
       isHit,
     };
     if (isHit) {
-      sound.playNearMiss(predictStreak + 1);
+      sound.playQuizCorrect();
+      triggerHaptic(14);
     } else {
-      sound.playLand();
+      sound.playQuizWrong();
+      triggerHaptic([18, 25, 18]);
     }
     render();
 

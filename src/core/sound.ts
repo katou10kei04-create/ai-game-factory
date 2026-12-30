@@ -166,6 +166,79 @@ export class SoundEngine {
     });
   }
 
+  /** UI クリック・タブ切替の軽快なポップ音 */
+  playUiClick(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 640, 860, 0.045, 'sine', 0.11, now);
+  }
+
+  /** タメ中のスネア風ドラムロール（ダダダダダッ！） */
+  playDrumroll(durationSec = 0.36): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const hits = Math.max(4, Math.floor(durationSec / 0.055));
+    for (let i = 0; i < hits; i++) {
+      const t = now + i * 0.052;
+      const ratio = i / hits;
+      this.noiseBurst(ctx, 0.032, 0.07 + ratio * 0.06, t);
+      this.tone(ctx, 190 + ratio * 160, 140 + ratio * 120, 0.035, 'triangle', 0.09, t);
+    }
+  }
+
+  /** 銀クロッシュが開く「パカッ！シュポン！」音 */
+  playClocheOpen(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 320, 980, 0.09, 'sine', 0.18, now);
+    this.tone(ctx, 1180, 1560, 0.08, 'triangle', 0.11, now + 0.04);
+  }
+
+  /** カオス罠を引いたときのバラエティ風「デデーン！／ズコーッ！」 */
+  playChaosGag(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // 衝撃の低音＋不協和音スライド
+    this.noiseBurst(ctx, 0.16, 0.18, now);
+    this.tone(ctx, 220, 110, 0.24, 'sawtooth', 0.18, now);
+    this.tone(ctx, 311.13, 146.83, 0.28, 'sawtooth', 0.14, now + 0.04);
+    this.tone(ctx, 165, 73.42, 0.34, 'square', 0.11, now + 0.12);
+  }
+
+  /** 当たり（神引き）の華やかな「ジャジャーン！」 */
+  playHeavenJackpot(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const chord = [523.25, 659.25, 783.99, 1046.5];
+    chord.forEach((f, i) => {
+      this.tone(ctx, f, f * 1.01, 0.26, 'triangle', 0.16, now + i * 0.045);
+    });
+    this.tone(ctx, 1567.98, 2093.0, 0.18, 'sine', 0.11, now + 0.14);
+  }
+
+  /** 予想的中「ピンポーン！」 */
+  playQuizCorrect(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 880, 880, 0.11, 'sine', 0.18, now);
+    this.tone(ctx, 1174.66, 1174.66, 0.24, 'sine', 0.2, now + 0.11);
+  }
+
+  /** 予想外れ「ブブー！」 */
+  playQuizWrong(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 175, 165, 0.12, 'sawtooth', 0.15, now);
+    this.tone(ctx, 145, 130, 0.18, 'sawtooth', 0.16, now + 0.14);
+  }
+
   private tone(
     ctx: AudioContext,
     startFreq: number,
