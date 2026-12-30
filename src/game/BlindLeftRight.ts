@@ -1,6 +1,6 @@
 import { isTestMode } from '../core/config';
 import { publishGameState, type GamePhase } from '../core/gameState';
-import { triggerHaptic } from '../core/options';
+import { getOptions, triggerHaptic } from '../core/options';
 import { hideShareOverlay, showShareOverlay } from '../core/share';
 import { SoundEngine } from '../core/sound';
 import { getTelemetryApiBase, TelemetryClient } from '../core/telemetry';
@@ -36,6 +36,8 @@ interface BlindRun {
   chaosScore: number;
 }
 
+type BoxTell = 'wobble' | 'steam' | 'glint' | 'calm';
+
 const BUILTIN_COURSES: BlindCourse[] = [
   {
     id: 'daily_holiday',
@@ -46,31 +48,31 @@ const BUILTIN_COURSES: BlindCourse[] = [
         scene: '08:00 朝ごはん',
         left: { label: '焼きたてクロワッサン', icon: '🥐', chaos: false },
         right: { label: '朝から激辛ペヤング', icon: '🌶️', chaos: true },
-        hint: 'どっちからも湯気が出てる…',
+        hint: '片方からヤバい湯気が…',
       },
       {
         scene: '10:30 お出かけ移動',
         left: { label: '全力スキップで駅前通過', icon: '🕺', chaos: true },
         right: { label: 'タクシーで優雅に移動', icon: '🚕', chaos: false },
-        hint: '片方はやたら視線を集める…',
+        hint: 'やたら騒がしい箱がある…',
       },
       {
         scene: '13:00 ランチタイム',
         left: { label: '話題のカフェでパスタ', icon: '🍝', chaos: false },
         right: { label: '納豆いちごパフェ自作', icon: '🍓', chaos: true },
-        hint: '冷蔵庫の奥から異様な気配…',
+        hint: '冷蔵庫の奥の気配…',
       },
       {
         scene: '16:00 午後の予定',
         left: { label: '公園の鳩に1時間人生相談', icon: '🐦', chaos: true },
         right: { label: '映画館でまったり鑑賞', icon: '🎬', chaos: false },
-        hint: 'どっちも座ってはいる…',
+        hint: 'バサバサ音がする方が…',
       },
       {
         scene: '21:00 夜の締め',
         left: { label: '温泉＆サウナでととのう', icon: '♨️', chaos: false },
         right: { label: '深夜の全力ラジオ体操', icon: '📻', chaos: true },
-        hint: 'いい汗はどっちもかく…',
+        hint: 'どっちも汗はかく…',
       },
     ],
   },
@@ -83,37 +85,38 @@ const BUILTIN_COURSES: BlindCourse[] = [
         scene: 'STEP 1 ベース',
         left: { label: 'ほかほか塩むすび', icon: '🍙', chaos: false },
         right: { label: '冷やし甘酒ゼリー', icon: '🍮', chaos: true },
-        hint: '温度差がすごい…',
+        hint: 'プルプル震えてる方が…',
       },
       {
         scene: 'STEP 2 メイン具材',
         left: { label: 'からあげクン（レギュラー）', icon: '🍗', chaos: false },
         right: { label: '丸ごと酢イカ', icon: '🦑', chaos: true },
-        hint: '匂いが強い方が片方ある…',
+        hint: '強烈な匂いが漏れてる…',
       },
       {
         scene: 'STEP 3 トッピング',
         left: { label: 'チョコミントアイス乗せ', icon: '🍨', chaos: true },
         right: { label: 'とろける追いチーズ', icon: '🧀', chaos: false },
-        hint: 'どっちも溶けるやつ…',
+        hint: '冷気が出てる方が…',
       },
       {
         scene: 'STEP 4 仕上げソース',
         left: { label: '特濃はちみつ', icon: '🍯', chaos: false },
         right: { label: 'わさびチューブ半本', icon: '🟢', chaos: true },
-        hint: '鼻にツンとくる予感…',
+        hint: '目がシパシパする…',
       },
       {
         scene: 'STEP 5 ドリンク',
         left: { label: 'キンキンのコーラ', icon: '🥤', chaos: false },
         right: { label: '常温の特製青汁', icon: '🥬', chaos: true },
-        hint: '色だけ見たら健康そう…',
+        hint: '緑のオーラを感じる…',
       },
     ],
   },
 ];
 
 type RoleMode = 'choose' | 'predict' | 'create';
+type StageAnimState = 'idle' | 'charging' | 'spotlight';
 
 function escapeHtml(s: string): string {
   return s
@@ -125,7 +128,21 @@ function escapeHtml(s: string): string {
 }
 
 /**
- * #07 右左どっち？ — 日常ショート動画版（選ぶ側 × 予想する側 × 仕掛ける側の三者構造）
+ * 運ゲー脱却のための「箱の微細な挙動（Tell）」を決定。
+ * カオス罠は怪しく動きやすく(75%)、当たりは静か〜キラッと光りやすい(75%)が、
+ * 25%のブラフがあるため観察と読み合いが成立する。
+ */
+function decideBoxTell(isChaos: boolean): BoxTell {
+  const honest = Math.random() < 0.75;
+  const effectiveChaos = honest ? isChaos : !isChaos;
+  if (effectiveChaos) {
+    return Math.random() < 0.5 ? 'wobble' : 'steam';
+  }
+  return Math.random() < 0.5 ? 'glint' : 'calm';
+}
+
+/**
+ * #07 右左どっち？ — ライブアニメーション＆中央ドーン演出・三者構造プロトタイプ
  */
 export function mountBlindLeftRight(root: HTMLElement): void {
   const testMode = isTestMode();
@@ -138,32 +155,55 @@ export function mountBlindLeftRight(root: HTMLElement): void {
   let courses: BlindCourse[] = [...BUILTIN_COURSES];
   let selectedCourseIndex = 0;
 
-  // 選ぶ側（目隠し）の状態
+  // 選ぶ側（目隠しライブステージ）
   let chooseStep = 0;
   let choosePicks: Array<'left' | 'right'> = [];
   let chooseFinished = false;
+  let animState: StageAnimState = 'idle';
+  let activeSide: 'left' | 'right' = 'left';
+  let currentTells: { left: BoxTell; right: BoxTell } = { left: 'calm', right: 'wobble' };
+  let spotlightData: {
+    picked: RoundChoice;
+    missed: RoundChoice;
+    banner: string;
+    isHit?: boolean;
+  } | null = null;
 
-  // 予想する側（視聴者）の状態
+  // 予想する側（視聴者ライブステージ）
   let predictStep = 0;
   let predictHits = 0;
   let predictStreak = 0;
   let predictScore = 0;
   let predictTargetRun: BlindRun | null = null;
-  let predictLastFeedback = '';
   let predictFinished = false;
 
-  // 仕掛ける側（出題）の状態
+  // 仕掛ける側
   let createStatus = '';
   let retryCount = 0;
   let startedAt = performance.now();
+  const timers: number[] = [];
+
+  const clearTimers = () => {
+    timers.forEach((t) => window.clearTimeout(t));
+    timers.length = 0;
+  };
 
   const currentCourse = (): BlindCourse =>
     courses[selectedCourseIndex] ?? BUILTIN_COURSES[0];
 
+  const refreshTells = () => {
+    const r = currentCourse().rounds[chooseStep];
+    if (!r) return;
+    currentTells = {
+      left: decideBoxTell(r.left.chaos),
+      right: decideBoxTell(r.right.chaos),
+    };
+  };
+
   const buildFallbackRun = (course: BlindCourse): BlindRun => ({
     id: 0,
     courseKey: course.id,
-    playerName: '目隠しAIチャレンジャー',
+    playerName: '目隠しチャレンジャー',
     picks: course.rounds.map(() => (Math.random() < 0.5 ? 'left' : 'right')),
     chaosScore: 60,
   });
@@ -180,7 +220,7 @@ export function mountBlindLeftRight(root: HTMLElement): void {
         }
       }
     } catch {
-      // オフライン時は内蔵コースのみで動作
+      // noop
     }
   };
 
@@ -202,8 +242,23 @@ export function mountBlindLeftRight(root: HTMLElement): void {
         }
       }
     } catch {
-      // フォールバック使用
+      // noop
     }
+  };
+
+  const computeBuzzViews = (
+    course: BlindCourse,
+    picks: Array<'left' | 'right'>,
+  ): { chaosPct: number; viewsLabel: string; score: number } => {
+    let chaosCount = 0;
+    course.rounds.forEach((r, idx) => {
+      const p = picks[idx] ?? 'left';
+      if ((p === 'left' ? r.left : r.right).chaos) chaosCount += 1;
+    });
+    const chaosPct = Math.round((chaosCount / Math.max(1, course.rounds.length)) * 100);
+    const viewsMan = Math.max(4, Math.round(6 + chaosPct * 1.45 + picks.length * 4));
+    const score = 500 + chaosPct * 18;
+    return { chaosPct, viewsLabel: `${viewsMan}万再生`, score };
   };
 
   const syncState = () => {
@@ -212,7 +267,7 @@ export function mountBlindLeftRight(root: HTMLElement): void {
         ? predictScore
         : chooseFinished
           ? computeBuzzViews(currentCourse(), choosePicks).score
-          : chooseStep * 100;
+          : chooseStep * 120;
 
     publishGameState({
       gameId: GAME_ID,
@@ -229,6 +284,7 @@ export function mountBlindLeftRight(root: HTMLElement): void {
       isTestMode: testMode,
       custom: {
         role,
+        animState,
         courseId: currentCourse().id,
         chooseStep,
         chooseFinished,
@@ -240,41 +296,73 @@ export function mountBlindLeftRight(root: HTMLElement): void {
     });
   };
 
-  const computeBuzzViews = (
-    course: BlindCourse,
-    picks: Array<'left' | 'right'>,
-  ): { chaosPct: number; viewsLabel: string; score: number } => {
-    let chaosCount = 0;
-    course.rounds.forEach((r, idx) => {
-      const p = picks[idx] ?? 'left';
-      if ((p === 'left' ? r.left : r.right).chaos) chaosCount += 1;
-    });
-    const chaosPct = Math.round((chaosCount / Math.max(1, course.rounds.length)) * 100);
-    // カオス度が高いほどショート動画的にバズる演出！
-    const viewsMan = Math.max(3, Math.round(5 + chaosPct * 1.45 + picks.length * 4));
-    const score = 500 + chaosPct * 18;
-    return { chaosPct, viewsLabel: `${viewsMan}万再生`, score };
-  };
-
   const resetChoose = () => {
+    clearTimers();
     hideShareOverlay();
     chooseStep = 0;
     choosePicks = [];
     chooseFinished = false;
+    animState = 'idle';
+    spotlightData = null;
     phase = 'playing';
     startedAt = performance.now();
+    refreshTells();
   };
 
   const resetPredict = async () => {
+    clearTimers();
     hideShareOverlay();
     predictStep = 0;
     predictHits = 0;
     predictStreak = 0;
     predictScore = 0;
-    predictLastFeedback = '';
     predictFinished = false;
+    animState = 'idle';
+    spotlightData = null;
     phase = 'playing';
     await loadTargetRunForPredict();
+  };
+
+  const renderTrayItems = (course: BlindCourse): string => {
+    return course.rounds
+      .map((r, idx) => {
+        const pick = choosePicks[idx];
+        if (!pick) {
+          return `<div class="blr-tray-slot is-empty">${idx + 1}</div>`;
+        }
+        const item = pick === 'left' ? r.left : r.right;
+        return `<div class="blr-tray-slot ${item.chaos ? 'is-chaos' : 'is-heaven'}" title="${escapeHtml(item.label)}">${item.icon}</div>`;
+      })
+      .join('');
+  };
+
+  const renderSpotlightOverlay = (): string => {
+    if (animState === 'idle') return '';
+
+    if (animState === 'charging') {
+      return `
+        <div class="blr-center-stage">
+          <div class="blr-cloche-charge">
+            <div class="blr-cloche-dome">🔔</div>
+            <div class="blr-cloche-label">${activeSide === 'left' ? 'LEFT' : 'RIGHT'} オープン中…</div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (animState === 'spotlight' && spotlightData) {
+      const { picked, missed, banner } = spotlightData;
+      return `
+        <div class="blr-center-stage blr-spotlight-burst ${picked.chaos ? 'is-chaos-burst' : 'is-heaven-burst'}">
+          <div class="blr-speed-rays"></div>
+          <div class="blr-impact-banner">${escapeHtml(banner)}</div>
+          <div class="blr-hero-icon">${picked.icon}</div>
+          <div class="blr-hero-label">${escapeHtml(picked.label)}</div>
+          <div class="blr-missed-peek">もう片方: ${missed.icon} ${escapeHtml(missed.label)}</div>
+        </div>
+      `;
+    }
+    return '';
   };
 
   const render = () => {
@@ -287,6 +375,197 @@ export function mountBlindLeftRight(root: HTMLElement): void {
         <button type="button" class="blr-tab ${role === 'create' ? 'is-active' : ''}" data-role="create" id="blr-tab-create">😈 仕掛ける側</button>
       </div>
     `;
+
+    let stageHtml = '';
+
+    // =========================================================================
+    // 1. 🙈 選ぶ側（ライブステージ＋挙動観察＋中央ドーン！）
+    // =========================================================================
+    if (role === 'choose') {
+      if (!chooseFinished) {
+        const r = course.rounds[chooseStep];
+        stageHtml = `
+          <div class="blr-video-frame">
+            <div class="blr-video-top">
+              <span class="blr-live-tag">● ${chooseStep + 1}/${course.rounds.length}</span>
+              <span class="blr-scene-pill">${escapeHtml(r.scene)}</span>
+            </div>
+
+            <div class="blr-video-title">${escapeHtml(course.title)}</div>
+
+            <div class="blr-arena">
+              ${
+                animState === 'idle'
+                  ? `
+                    <div class="blr-stage-duel">
+                      <button type="button" class="blr-cloche-btn tell-${currentTells.left}" id="blr-pick-left">
+                        <span class="blr-tell-fx"></span>
+                        <div class="blr-cloche-body">
+                          <div class="blr-cloche-knob"></div>
+                          <div class="blr-cloche-shell"><span>?</span></div>
+                          <div class="blr-cloche-plate"></div>
+                        </div>
+                        <span class="blr-dir-tag">← LEFT</span>
+                      </button>
+
+                      <div class="blr-vs-orb">VS</div>
+
+                      <button type="button" class="blr-cloche-btn tell-${currentTells.right}" id="blr-pick-right">
+                        <span class="blr-tell-fx"></span>
+                        <div class="blr-cloche-body">
+                          <div class="blr-cloche-knob"></div>
+                          <div class="blr-cloche-shell"><span>?</span></div>
+                          <div class="blr-cloche-plate"></div>
+                        </div>
+                        <span class="blr-dir-tag">RIGHT →</span>
+                      </button>
+                    </div>
+                    <div class="blr-observe-hint">👀 箱の「揺れ・湯気・光」を見て見抜け！ ${r.hint ? `(${escapeHtml(r.hint)})` : ''}</div>
+                  `
+                  : renderSpotlightOverlay()
+              }
+            </div>
+
+            <div class="blr-tray">
+              <span class="blr-tray-label">本日のトレイ</span>
+              <div class="blr-tray-slots">${renderTrayItems(course)}</div>
+            </div>
+          </div>
+        `;
+      } else {
+        const result = computeBuzzViews(course, choosePicks);
+        const revealRows = course.rounds
+          .map((r, idx) => {
+            const p = choosePicks[idx] ?? 'left';
+            const picked = p === 'left' ? r.left : r.right;
+            const missed = p === 'left' ? r.right : r.left;
+            return `
+              <li class="blr-reveal-row ${picked.chaos ? 'is-chaos' : 'is-heaven'}">
+                <div class="blr-reveal-scene">${escapeHtml(r.scene)}</div>
+                <div class="blr-reveal-picked">
+                  <span>${picked.icon} <strong>${escapeHtml(picked.label)}</strong></span>
+                  <span class="blr-badge ${picked.chaos ? 'b-chaos' : 'b-safe'}">${picked.chaos ? 'カオス!' : '神引き'}</span>
+                </div>
+                <div class="blr-reveal-missed">選べなかった方: ${missed.icon} ${escapeHtml(missed.label)}</div>
+              </li>
+            `;
+          })
+          .join('');
+
+        stageHtml = `
+          <div class="blr-result-reel">
+            <div class="blr-buzz-head">
+              <span class="blr-live-tag">🎬 ショート完成！</span>
+              <h3>${result.viewsLabel} 予想（カオス度 ${result.chaosPct}%）</h3>
+            </div>
+            <div class="blr-tray-slots blr-tray-center">${renderTrayItems(course)}</div>
+            <ul class="blr-reveal-list">${revealRows}</ul>
+            <div class="blr-result-actions">
+              <button type="button" class="play-btn" id="blr-choose-retry">↻ もう1回やる</button>
+              <button type="button" class="btn-secondary" id="blr-go-predict">👀 予想する側へ</button>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    // =========================================================================
+    // 2. 👀 予想する側（中身丸見えガラスケース＋迷うチャレンジャー）
+    // =========================================================================
+    if (role === 'predict') {
+      const target = predictTargetRun ?? buildFallbackRun(course);
+      if (!predictFinished) {
+        const r = course.rounds[predictStep];
+        stageHtml = `
+          <div class="blr-video-frame">
+            <div class="blr-video-top">
+              <span class="blr-live-tag">👀 視聴者視点 ${predictStep + 1}/${course.rounds.length}</span>
+              <span class="blr-scene-pill">的中 ${predictHits} · ${predictScore}pt</span>
+            </div>
+            <div class="blr-video-title">${escapeHtml(r.scene)}</div>
+
+            <div class="blr-arena">
+              ${
+                animState === 'idle'
+                  ? `
+                    <div class="blr-stage-duel">
+                      <button type="button" class="blr-glass-case ${r.left.chaos ? 'is-chaos' : 'is-heaven'}" id="blr-pred-left">
+                        <div class="blr-case-icon">${r.left.icon}</div>
+                        <strong>${escapeHtml(r.left.label)}</strong>
+                        <span class="blr-badge ${r.left.chaos ? 'b-chaos' : 'b-safe'}">${r.left.chaos ? 'カオス罠' : '天国'}</span>
+                        <span class="blr-dir-tag">← 左と予想</span>
+                      </button>
+
+                      <button type="button" class="blr-glass-case ${r.right.chaos ? 'is-chaos' : 'is-heaven'}" id="blr-pred-right">
+                        <div class="blr-case-icon">${r.right.icon}</div>
+                        <strong>${escapeHtml(r.right.label)}</strong>
+                        <span class="blr-badge ${r.right.chaos ? 'b-chaos' : 'b-safe'}">${r.right.chaos ? 'カオス罠' : '天国'}</span>
+                        <span class="blr-dir-tag">右と予想 →</span>
+                      </button>
+                    </div>
+                    <div class="blr-challenger-bar">
+                      <span class="blr-challenger-avatar">🙈</span>
+                      <span><strong>${escapeHtml(target.playerName)}</strong> が目隠しで迷い中…どっちを選ぶ？</span>
+                    </div>
+                  `
+                  : renderSpotlightOverlay()
+              }
+            </div>
+          </div>
+        `;
+      } else {
+        stageHtml = `
+          <div class="blr-result-reel blr-predict-end">
+            <span class="blr-live-tag">👀 視聴者予想フィニッシュ！</span>
+            <h3>的中 ${predictHits} / ${course.rounds.length} 問</h3>
+            <p class="alr-desc">視聴者スコア: <strong>${predictScore.toLocaleString()}</strong></p>
+            <div class="blr-result-actions">
+              <button type="button" class="play-btn" id="blr-pred-retry">↻ 別の挑戦者を予想</button>
+              <button type="button" class="btn-secondary" id="blr-go-create">😈 自分で仕掛ける</button>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    // =========================================================================
+    // 3. 😈 仕掛ける側（出題クリエイター）
+    // =========================================================================
+    if (role === 'create') {
+      stageHtml = `
+        <form class="blr-create-form" id="blr-create-form">
+          <h3>😈 オリジナル「右左どっち」を仕掛ける</h3>
+          <p class="blr-create-lead">天国と奇想天外カオスを3ラウンド仕込んで公開！他の人が目隠しで挑みます。</p>
+          <input type="text" id="blr-c-title" maxlength="38" value="休日の買い出し右左どっちｗ" placeholder="ショート動画タイトル" required />
+          <input type="text" id="blr-c-author" maxlength="16" value="仕掛け人" placeholder="あなたの名前" />
+
+          <div class="blr-c-round">
+            <input type="text" class="blr-c-scene" value="STEP 1 飲み物" required />
+            <div class="blr-c-pair">
+              <input type="text" class="blr-c-left" value="高級フルーツジュース" placeholder="当たり" required />
+              <input type="text" class="blr-c-right" value="キンキンのだし汁" placeholder="カオス罠" required />
+            </div>
+          </div>
+          <div class="blr-c-round">
+            <input type="text" class="blr-c-scene" value="STEP 2 おやつ" required />
+            <div class="blr-c-pair">
+              <input type="text" class="blr-c-left" value="焼き立てメロンパン" placeholder="当たり" required />
+              <input type="text" class="blr-c-right" value="生ニンニク丸かじり" placeholder="カオス罠" required />
+            </div>
+          </div>
+          <div class="blr-c-round">
+            <input type="text" class="blr-c-scene" value="STEP 3 帰り道" required />
+            <div class="blr-c-pair">
+              <input type="text" class="blr-c-left" value="バスで座って帰る" placeholder="当たり" required />
+              <input type="text" class="blr-c-right" value="カニ歩きで帰宅" placeholder="カオス罠" required />
+            </div>
+          </div>
+
+          <button type="submit" class="play-btn alr-full-btn" id="blr-c-submit">😈 この仕掛けを公開する</button>
+          ${createStatus ? `<div class="lb-submitted">${escapeHtml(createStatus)}</div>` : ''}
+        </form>
+      `;
+    }
 
     const courseSelectHtml =
       role !== 'create'
@@ -304,175 +583,15 @@ export function mountBlindLeftRight(root: HTMLElement): void {
         `
         : '';
 
-    let bodyHtml = '';
-
-    // =========================================================================
-    // 1. 🙈 選ぶ側（目隠しチャレンジ）
-    // =========================================================================
-    if (role === 'choose') {
-      if (!chooseFinished) {
-        const r = course.rounds[chooseStep];
-        bodyHtml = `
-          <div class="blr-reel">
-            <div class="blr-reel-head">
-              <span class="blr-live-tag">● SHORT REEL ${chooseStep + 1}/${course.rounds.length}</span>
-              <span class="blr-scene-pill">${escapeHtml(r.scene)}</span>
-            </div>
-            <h2 class="blr-reel-title">「${escapeHtml(course.title)}」</h2>
-            <div class="blr-blind-note">🙈 目隠し中！中身は最後に一斉オープン</div>
-            ${r.hint ? `<div class="blr-hint-chip">💬 ヒント：${escapeHtml(r.hint)}</div>` : ''}
-
-            <div class="blr-boxes">
-              <button type="button" class="blr-box blr-box-left" id="blr-pick-left">
-                <span class="blr-box-dir">← LEFT</span>
-                <div class="blr-box-q">📦？</div>
-                <span class="blr-box-tap">左にする！</span>
-              </button>
-              <button type="button" class="blr-box blr-box-right" id="blr-pick-right">
-                <span class="blr-box-dir">RIGHT →</span>
-                <div class="blr-box-q">📦？</div>
-                <span class="blr-box-tap">右にする！</span>
-              </button>
-            </div>
-          </div>
-        `;
-      } else {
-        const result = computeBuzzViews(course, choosePicks);
-        const revealRows = course.rounds
-          .map((r, idx) => {
-            const p = choosePicks[idx] ?? 'left';
-            const picked = p === 'left' ? r.left : r.right;
-            const missed = p === 'left' ? r.right : r.left;
-            return `
-              <li class="blr-reveal-row ${picked.chaos ? 'is-chaos' : 'is-heaven'}">
-                <div class="blr-reveal-scene">${escapeHtml(r.scene)}</div>
-                <div class="blr-reveal-picked">
-                  <span>${picked.icon} <strong>${escapeHtml(picked.label)}</strong></span>
-                  <span class="blr-badge ${picked.chaos ? 'b-chaos' : 'b-safe'}">${picked.chaos ? 'カオス!' : '当たり'}</span>
-                </div>
-                <div class="blr-reveal-missed">
-                  選べなかった方: ${missed.icon} ${escapeHtml(missed.label)}
-                </div>
-              </li>
-            `;
-          })
-          .join('');
-
-        bodyHtml = `
-          <div class="blr-result-reel">
-            <div class="blr-buzz-head">
-              <span class="blr-live-tag">🎬 目隠しオープン！</span>
-              <h3>バズ予想 ${result.viewsLabel}（カオス度 ${result.chaosPct}%）</h3>
-            </div>
-            <ul class="blr-reveal-list">${revealRows}</ul>
-            <div class="blr-result-actions">
-              <button type="button" class="play-btn" id="blr-choose-retry">↻ もう1回やる</button>
-              <button type="button" class="btn-secondary" id="blr-go-predict">👀 予想する側へ</button>
-            </div>
-          </div>
-        `;
-      }
-    }
-
-    // =========================================================================
-    // 2. 👀 予想する側（中身丸見え・視聴者モード）
-    // =========================================================================
-    if (role === 'predict') {
-      const target = predictTargetRun ?? buildFallbackRun(course);
-      if (!predictFinished) {
-        const r = course.rounds[predictStep];
-        bodyHtml = `
-          <div class="blr-reel">
-            <div class="blr-reel-head">
-              <span class="blr-live-tag">👀 視聴者視点 ${predictStep + 1}/${course.rounds.length}</span>
-              <span class="blr-scene-pill">的中 ${predictHits} · SCORE ${predictScore}</span>
-            </div>
-            <div class="blr-viewer-sub">
-              <strong>${escapeHtml(target.playerName)}</strong> は目隠し中！どっちを選ぶと思う？
-            </div>
-            <div class="blr-scene-banner">${escapeHtml(r.scene)}</div>
-
-            <div class="blr-boxes">
-              <button type="button" class="blr-box blr-open-card ${r.left.chaos ? 'is-chaos' : 'is-heaven'}" id="blr-pred-left">
-                <span class="blr-box-dir">← 左を選ぶと予想</span>
-                <div class="blr-open-icon">${r.left.icon}</div>
-                <strong>${escapeHtml(r.left.label)}</strong>
-                <span class="blr-badge ${r.left.chaos ? 'b-chaos' : 'b-safe'}">${r.left.chaos ? 'カオス罠' : '天国'}</span>
-              </button>
-              <button type="button" class="blr-box blr-open-card ${r.right.chaos ? 'is-chaos' : 'is-heaven'}" id="blr-pred-right">
-                <span class="blr-box-dir">右を選ぶと予想 →</span>
-                <div class="blr-open-icon">${r.right.icon}</div>
-                <strong>${escapeHtml(r.right.label)}</strong>
-                <span class="blr-badge ${r.right.chaos ? 'b-chaos' : 'b-safe'}">${r.right.chaos ? 'カオス罠' : '天国'}</span>
-              </button>
-            </div>
-            ${predictLastFeedback ? `<div class="blr-feedback">${escapeHtml(predictLastFeedback)}</div>` : ''}
-          </div>
-        `;
-      } else {
-        bodyHtml = `
-          <div class="blr-result-reel blr-predict-end">
-            <span class="blr-live-tag">👀 視聴者予想フィニッシュ！</span>
-            <h3>的中 ${predictHits} / ${course.rounds.length} 問</h3>
-            <p class="alr-desc">視聴者スコア: <strong>${predictScore.toLocaleString()}</strong></p>
-            ${predictLastFeedback ? `<div class="blr-feedback">${escapeHtml(predictLastFeedback)}</div>` : ''}
-            <div class="blr-result-actions">
-              <button type="button" class="play-btn" id="blr-pred-retry">↻ 別の挑戦者を予想</button>
-              <button type="button" class="btn-secondary" id="blr-go-create">😈 自分で仕掛ける</button>
-            </div>
-          </div>
-        `;
-      }
-    }
-
-    // =========================================================================
-    // 3. 😈 仕掛ける側（出題クリエイター）
-    // =========================================================================
-    if (role === 'create') {
-      bodyHtml = `
-        <form class="blr-create-form" id="blr-create-form">
-          <h3>😈 オリジナル「右左どっち」を仕掛ける</h3>
-          <p class="blr-create-lead">天国と奇想天外カオスを3ラウンド仕込んで投稿！他の人が目隠しで挑戦します。</p>
-          <input type="text" id="blr-c-title" maxlength="38" value="休日の買い出し右左どっちｗ" placeholder="ショート動画タイトル" required />
-          <input type="text" id="blr-c-author" maxlength="16" value="仕掛け人" placeholder="あなたの名前" />
-
-          <div class="blr-c-round">
-            <input type="text" class="blr-c-scene" value="STEP 1 飲み物" required />
-            <div class="blr-c-pair">
-              <input type="text" class="blr-c-left" value="高級フルーツジュース" placeholder="左（当たり）" required />
-              <input type="text" class="blr-c-right" value="キンキンのだし汁" placeholder="右（カオス罠）" required />
-            </div>
-          </div>
-          <div class="blr-c-round">
-            <input type="text" class="blr-c-scene" value="STEP 2 おやつ" required />
-            <div class="blr-c-pair">
-              <input type="text" class="blr-c-left" value="焼き立てメロンパン" placeholder="左（当たり）" required />
-              <input type="text" class="blr-c-right" value="生ニンニク丸かじり" placeholder="右（カオス罠）" required />
-            </div>
-          </div>
-          <div class="blr-c-round">
-            <input type="text" class="blr-c-scene" value="STEP 3 帰り道" required />
-            <div class="blr-c-pair">
-              <input type="text" class="blr-c-left" value="バスで座って帰る" placeholder="左（当たり）" required />
-              <input type="text" class="blr-c-right" value="カニ歩きで帰宅" placeholder="右（カオス罠）" required />
-            </div>
-          </div>
-
-          <button type="submit" class="play-btn alr-full-btn" id="blr-c-submit">😈 この仕掛けを公開する</button>
-          ${createStatus ? `<div class="lb-submitted">${escapeHtml(createStatus)}</div>` : ''}
-        </form>
-      `;
-    }
-
     root.innerHTML = `
       <div class="blr-stage">
         ${tabsHtml}
         ${courseSelectHtml}
-        ${bodyHtml}
+        ${stageHtml}
       </div>
     `;
 
-    // イベント接続
+    // イベントバインド
     root.querySelectorAll<HTMLButtonElement>('.blr-tab').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const nextRole = btn.dataset.role as RoleMode;
@@ -492,7 +611,6 @@ export function mountBlindLeftRight(root: HTMLElement): void {
       render();
     });
 
-    // 選ぶ側アクション
     root.querySelector('#blr-pick-left')?.addEventListener('click', () => handleChoose('left'));
     root.querySelector('#blr-pick-right')?.addEventListener('click', () => handleChoose('right'));
     root.querySelector('#blr-choose-retry')?.addEventListener('click', () => {
@@ -506,7 +624,6 @@ export function mountBlindLeftRight(root: HTMLElement): void {
       render();
     });
 
-    // 予想する側アクション
     root.querySelector('#blr-pred-left')?.addEventListener('click', () => handlePredict('left'));
     root.querySelector('#blr-pred-right')?.addEventListener('click', () => handlePredict('right'));
     root.querySelector('#blr-pred-retry')?.addEventListener('click', async () => {
@@ -519,7 +636,6 @@ export function mountBlindLeftRight(root: HTMLElement): void {
       render();
     });
 
-    // 仕掛ける側フォーム
     root.querySelector('#blr-create-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const title = (root.querySelector<HTMLInputElement>('#blr-c-title')?.value ?? '').trim();
@@ -529,7 +645,6 @@ export function mountBlindLeftRight(root: HTMLElement): void {
       const rights = Array.from(root.querySelectorAll<HTMLInputElement>('.blr-c-right')).map((el) => el.value.trim());
 
       const rounds: BlindRound[] = scenes.map((sc, i) => {
-        // 左右どちらに罠を置くかランダム配置して仕掛けを面白くする
         const flip = Math.random() < 0.5;
         const safeObj: RoundChoice = { label: lefts[i] || '当たり', icon: '✨', chaos: false };
         const chaosObj: RoundChoice = { label: rights[i] || 'カオス罠', icon: '💥', chaos: true };
@@ -560,13 +675,13 @@ export function mountBlindLeftRight(root: HTMLElement): void {
             if (json.courseId) newCourse.id = json.courseId;
           }
         } catch {
-          // ローカル追加のみ
+          // noop
         }
       }
 
       courses = [newCourse, ...courses];
       selectedCourseIndex = 0;
-      createStatus = `「${title}」を公開しました！選ぶ側・予想する側で遊べます！`;
+      createStatus = `「${title}」を公開しました！`;
       sound.playClear();
       render();
     });
@@ -575,104 +690,159 @@ export function mountBlindLeftRight(root: HTMLElement): void {
   };
 
   const handleChoose = (side: 'left' | 'right') => {
-    if (role !== 'choose' || chooseFinished) return;
+    if (role !== 'choose' || chooseFinished || animState !== 'idle') return;
     sound.unlock();
-    sound.playFlip(side === 'right');
-    triggerHaptic(12);
-
-    choosePicks.push(side);
-    chooseStep += 1;
-
+    activeSide = side;
     const course = currentCourse();
-    if (chooseStep >= course.rounds.length) {
-      chooseFinished = true;
-      const res = computeBuzzViews(course, choosePicks);
-      sound.playClear();
+    const r = course.rounds[chooseStep];
+    const picked = side === 'left' ? r.left : r.right;
+    const missed = side === 'left' ? r.right : r.left;
 
-      if (!testMode) {
-        void fetch(`${apiBase}/blind/runs`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            courseKey: course.id,
-            playerName: '目隠しチャレンジャー',
-            picks: choosePicks,
-            chaosScore: res.chaosPct,
-          }),
-        }).catch(() => {});
+    const finishStep = () => {
+      choosePicks.push(side);
+      chooseStep += 1;
+      animState = 'idle';
+      spotlightData = null;
 
-        showShareOverlay({
-          gameId: GAME_ID,
-          gameTitle: '右左どっち？日常ショート',
+      if (chooseStep >= course.rounds.length) {
+        chooseFinished = true;
+        const res = computeBuzzViews(course, choosePicks);
+        sound.playClear();
+        if (!testMode) {
+          void fetch(`${apiBase}/blind/runs`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              courseKey: course.id,
+              playerName: '目隠しチャレンジャー',
+              picks: choosePicks,
+              chaosScore: res.chaosPct,
+            }),
+          }).catch(() => {});
+
+          showShareOverlay({
+            gameId: GAME_ID,
+            gameTitle: '右左どっち？日常ショート',
+            score: res.score,
+            cleared: true,
+            extraText: `バズ予想${res.viewsLabel} / カオス度${res.chaosPct}%`,
+            onShareClick: (channel) => {
+              telemetry.track('share_click', { channel, role: 'choose', score: res.score });
+            },
+          });
+        }
+        telemetry.track('game_over', {
+          role: 'choose',
+          courseId: course.id,
           score: res.score,
+          chaosPct: res.chaosPct,
+          durationMs: Math.round(performance.now() - startedAt),
           cleared: true,
-          extraText: `バズ予想${res.viewsLabel} / カオス度${res.chaosPct}%`,
-          onShareClick: (channel) => {
-            telemetry.track('share_click', { channel, role: 'choose', score: res.score });
-          },
         });
+      } else {
+        refreshTells();
       }
+      render();
+    };
 
-      telemetry.track('game_over', {
-        role: 'choose',
-        courseId: course.id,
-        score: res.score,
-        chaosPct: res.chaosPct,
-        durationMs: Math.round(performance.now() - startedAt),
-        cleared: true,
-      });
+    if (testMode) {
+      finishStep();
+      return;
     }
 
+    const fast = getOptions().reducedMotion;
+    // Phase 1: タメ（箱が震えて開く寸前）
+    animState = 'charging';
+    sound.playCharge();
+    triggerHaptic(14);
     render();
+
+    timers.push(
+      window.setTimeout(() => {
+        // Phase 2: 中央にドーン！！
+        animState = 'spotlight';
+        spotlightData = {
+          picked,
+          missed,
+          banner: picked.chaos ? '💥 うわっ！カオス罠!!' : '✨ ナイス神引き!!',
+        };
+        if (picked.chaos) {
+          sound.playHit();
+          triggerHaptic([20, 30, 20]);
+        } else {
+          sound.playRarityReveal('RARE');
+        }
+        render();
+      }, fast ? 100 : 380),
+    );
+
+    timers.push(window.setTimeout(finishStep, fast ? 420 : 1250));
   };
 
   const handlePredict = (guess: 'left' | 'right') => {
-    if (role !== 'predict' || predictFinished) return;
+    if (role !== 'predict' || predictFinished || animState !== 'idle') return;
     sound.unlock();
     const course = currentCourse();
     const target = predictTargetRun ?? buildFallbackRun(course);
     const actual = target.picks[predictStep] ?? 'left';
     const r = course.rounds[predictStep];
-    const pickedItem = actual === 'left' ? r.left : r.right;
+    const picked = actual === 'left' ? r.left : r.right;
+    const missed = actual === 'left' ? r.right : r.left;
+    const isHit = guess === actual;
 
-    if (guess === actual) {
-      predictHits += 1;
-      predictStreak += 1;
-      predictScore += 200 * Math.min(4, predictStreak);
-      sound.playNearMiss(predictStreak);
-      predictLastFeedback = `🎯 的中！チャレンジャーは「${pickedItem.icon} ${pickedItem.label}」を選んだ！`;
-    } else {
-      predictStreak = 0;
-      sound.playLand();
-      predictLastFeedback = `😲 外れ！まさかの「${pickedItem.icon} ${pickedItem.label}」を選択！`;
-    }
-
-    predictStep += 1;
-    if (predictStep >= course.rounds.length) {
-      predictFinished = true;
-      sound.playClear();
-      if (!testMode) {
-        showShareOverlay({
-          gameId: GAME_ID,
-          gameTitle: '右左どっち？予想モード',
-          score: predictScore,
-          cleared: predictHits >= 3,
-          extraText: `予想的中 ${predictHits}/${course.rounds.length}`,
-          onShareClick: (channel) => {
-            telemetry.track('share_click', { channel, role: 'predict', score: predictScore });
-          },
-        });
+    const finishPredictStep = () => {
+      if (isHit) {
+        predictHits += 1;
+        predictStreak += 1;
+        predictScore += 200 * Math.min(4, predictStreak);
+      } else {
+        predictStreak = 0;
       }
-      telemetry.track('game_over', {
-        role: 'predict',
-        courseId: course.id,
-        score: predictScore,
-        hits: predictHits,
-        cleared: predictHits >= 3,
-      });
+      predictStep += 1;
+      animState = 'idle';
+      spotlightData = null;
+
+      if (predictStep >= course.rounds.length) {
+        predictFinished = true;
+        sound.playClear();
+        if (!testMode) {
+          showShareOverlay({
+            gameId: GAME_ID,
+            gameTitle: '右左どっち？予想モード',
+            score: predictScore,
+            cleared: predictHits >= 3,
+            extraText: `予想的中 ${predictHits}/${course.rounds.length}`,
+            onShareClick: (channel) => {
+              telemetry.track('share_click', { channel, role: 'predict', score: predictScore });
+            },
+          });
+        }
+      }
+      render();
+    };
+
+    if (testMode) {
+      finishPredictStep();
+      return;
     }
 
+    const fast = getOptions().reducedMotion;
+    activeSide = actual;
+    animState = 'spotlight';
+    spotlightData = {
+      picked,
+      missed,
+      banner: isHit ? '🎯 神予想!! 的中!' : '😱 まさかのそっち!!',
+      isHit,
+    };
+    if (isHit) {
+      sound.playNearMiss(predictStreak + 1);
+    } else {
+      sound.playLand();
+    }
     render();
+
+    timers.push(window.setTimeout(finishPredictStep, fast ? 360 : 1050));
   };
 
   window.addEventListener('keydown', (e) => {
@@ -685,6 +855,7 @@ export function mountBlindLeftRight(root: HTMLElement): void {
     }
   });
 
+  refreshTells();
   telemetry.track('page_open', { isTestMode: testMode });
   telemetry.track('game_start', { role: 'choose', isTestMode: testMode });
   telemetry.bindAbandonTracking(() => ({
