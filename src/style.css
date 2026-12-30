@@ -2828,3 +2828,156 @@ canvas {
   0%, 100% { transform: translateX(-4px); }
   50% { transform: translateX(4px); }
 }
+
+/* ==========================================================================
+   #07 Kinetic Typography, Camera Zoom/Tilt & Story Ribbon
+   ========================================================================== */
+.blr-video-frame {
+  transition: transform 0.28s cubic-bezier(0.22, 1.25, 0.36, 1), box-shadow 0.25s ease;
+}
+
+.blr-video-frame.cam-zoom-in {
+  transform: scale(1.055) rotate(-1.5deg);
+}
+
+.blr-video-frame.cam-tilt-left {
+  transform: scale(1.035) rotate(-2.2deg);
+}
+
+.blr-video-frame.cam-tilt-right {
+  transform: scale(1.035) rotate(2.2deg);
+}
+
+.blr-video-frame.cam-impact {
+  animation: blrCamImpact 0.38s cubic-bezier(0.2, 1.4, 0.35, 1) forwards;
+}
+
+.blr-video-frame.is-climax {
+  border-color: #ec4899;
+  box-shadow: 0 0 36px rgba(236, 72, 153, 0.35);
+}
+
+.blr-story-ribbon {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(15, 23, 42, 0.78);
+  border-left: 4px solid #38bdf8;
+  padding: 7px 12px;
+  border-radius: 10px;
+  transform: skewX(-6deg);
+  animation: blrSlideCut 0.28s cubic-bezier(0.2, 1.3, 0.35, 1) forwards;
+}
+
+.blr-hero-face {
+  font-size: 22px;
+  transform: skewX(6deg);
+}
+
+.blr-story-line {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f8fafc;
+  transform: skewX(6deg);
+}
+
+.blr-kinetic-cutin {
+  position: relative;
+  z-index: 3;
+  font-size: 17px;
+  font-weight: 900;
+  padding: 8px 18px;
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+  color: #ffffff;
+  border-radius: 8px;
+  transform: rotate(-5deg) skewX(-8deg);
+  box-shadow: 0 10px 28px rgba(239, 68, 68, 0.55);
+  animation: blrSlamIn 0.26s cubic-bezier(0.2, 1.45, 0.35, 1) forwards;
+}
+
+.blr-kinetic-cutin.is-fakeout {
+  background: linear-gradient(90deg, #38bdf8, #8b5cf6);
+  transform: rotate(4deg) skewX(-8deg);
+}
+
+.blr-kinetic-banner {
+  position: relative;
+  z-index: 3;
+  font-size: 18px;
+  font-weight: 900;
+  padding: 6px 20px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #f59e0b, #ec4899);
+  color: #ffffff;
+  transform: rotate(-4deg) skewX(-8deg);
+  box-shadow: 0 8px 24px rgba(236, 72, 153, 0.55);
+  animation: blrSlamIn 0.26s cubic-bezier(0.2, 1.45, 0.35, 1) forwards;
+}
+
+.is-heaven-burst .blr-kinetic-banner {
+  background: linear-gradient(90deg, #0ea5e9, #10b981);
+  transform: rotate(3deg) skewX(-8deg);
+}
+
+.blr-kinetic-sub {
+  font-size: 15px;
+  font-weight: 900;
+  color: #7dd3fc;
+  letter-spacing: 0.14em;
+  transform: rotate(-3deg);
+}
+
+.blr-tilt-text {
+  transform: rotate(-3deg) skewX(-5deg);
+  animation: blrSlideCut 0.3s cubic-bezier(0.2, 1.35, 0.35, 1) forwards;
+}
+
+.blr-sub-callout {
+  position: relative;
+  z-index: 3;
+  font-size: 13px;
+  font-weight: 800;
+  color: #fde68a;
+  transform: rotate(2deg);
+}
+
+.blr-shuffle-pair {
+  display: flex;
+  gap: 28px;
+  margin-top: 14px;
+  font-size: 54px;
+}
+
+.blr-shuffle-box.a {
+  animation: blrSwapA 0.34s ease-in-out infinite alternate;
+}
+
+.blr-shuffle-box.b {
+  animation: blrSwapB 0.34s ease-in-out infinite alternate;
+}
+
+@keyframes blrCamImpact {
+  0% { transform: scale(1.12) rotate(-2.5deg); }
+  55% { transform: scale(0.96) rotate(1.2deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+@keyframes blrSlideCut {
+  0% { transform: translateX(-48px) skewX(-14deg); opacity: 0; }
+  100% { transform: translateX(0) skewX(-6deg); opacity: 1; }
+}
+
+@keyframes blrSlamIn {
+  0% { transform: scale(1.85) rotate(-12deg) skewX(-10deg); opacity: 0; }
+  100% { transform: scale(1) rotate(-4deg) skewX(-8deg); opacity: 1; }
+}
+
+@keyframes blrSwapA {
+  from { transform: translateX(0) scale(1); }
+  to { transform: translateX(78px) scale(1.15); }
+}
+
+@keyframes blrSwapB {
+  from { transform: translateX(0) scale(1); }
+  to { transform: translateX(-78px) scale(0.9); }
+}
