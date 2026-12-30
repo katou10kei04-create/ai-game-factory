@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import './style.css';
 import { createGameConfig } from './core/config';
+import { applyDocumentTheme } from './core/options';
 import { mountFloatingOptionsButton } from './core/optionsUi';
 import { showFirstTimeGuideIfNeeded } from './core/tutorial';
 import { renderConsole } from './console/renderConsole';
@@ -12,6 +13,7 @@ if (!root) {
   throw new Error('#game-root element not found');
 }
 
+applyDocumentTheme();
 const params = new URLSearchParams(window.location.search);
 
 if (params.get('console') === '1') {

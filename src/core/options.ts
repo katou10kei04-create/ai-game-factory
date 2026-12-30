@@ -1,4 +1,7 @@
+export type UiTheme = 'light' | 'dark';
+
 export interface GameOptions {
+  theme: UiTheme;
   muted: boolean;
   volume: number; // 0.0 - 1.0
   reducedMotion: boolean;
@@ -9,6 +12,7 @@ export interface GameOptions {
 const STORAGE_KEY = 'agf_options_v1';
 
 export const DEFAULT_OPTIONS: GameOptions = {
+  theme: 'light',
   muted: false,
   volume: 0.8,
   reducedMotion: false,
@@ -27,6 +31,10 @@ function loadFromStorage(): GameOptions {
     if (!raw) return { ...DEFAULT_OPTIONS };
     const parsed = JSON.parse(raw) as Partial<GameOptions>;
     return {
+      theme:
+        parsed.theme === 'light' || parsed.theme === 'dark'
+          ? parsed.theme
+          : DEFAULT_OPTIONS.theme,
       muted: typeof parsed.muted === 'boolean' ? parsed.muted : DEFAULT_OPTIONS.muted,
       volume:
         typeof parsed.volume === 'number'
@@ -48,9 +56,16 @@ function loadFromStorage(): GameOptions {
   }
 }
 
+export function applyDocumentTheme(theme: UiTheme = getOptions().theme): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.theme = theme;
+  }
+}
+
 export function getOptions(): GameOptions {
   if (!cached) {
     cached = loadFromStorage();
+    applyDocumentTheme(cached.theme);
   }
   return { ...cached };
 }
@@ -62,6 +77,7 @@ export function updateOptions(patch: Partial<GameOptions>): GameOptions {
   };
   next.volume = Math.min(1, Math.max(0, Number(next.volume)));
   cached = next;
+  applyDocumentTheme(next.theme);
 
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));

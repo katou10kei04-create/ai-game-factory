@@ -39,6 +39,17 @@ export function openOptionsModal(): void {
         </div>
 
         <div class="opt-list">
+          <div class="opt-row">
+            <div>
+              <strong>画面テーマ</strong>
+              <span class="opt-desc">ホワイト（ライト） / ダーク切替</span>
+            </div>
+            <div class="theme-seg">
+              <button type="button" class="theme-seg-btn ${opts.theme === 'light' ? 'is-active' : ''}" data-theme-pick="light">☀ 白</button>
+              <button type="button" class="theme-seg-btn ${opts.theme === 'dark' ? 'is-active' : ''}" data-theme-pick="dark">🌙 黒</button>
+            </div>
+          </div>
+
           <label class="opt-row">
             <div>
               <strong>サウンド</strong>
@@ -91,6 +102,14 @@ export function openOptionsModal(): void {
     `;
 
     modal.querySelector('#opt-close-btn')?.addEventListener('click', () => closeOptionsModal());
+
+    modal.querySelectorAll<HTMLButtonElement>('[data-theme-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const picked = btn.dataset.themePick as 'light' | 'dark';
+        updateOptions({ theme: picked });
+        renderContent();
+      });
+    });
 
     modal.querySelector('#opt-sound-toggle')?.addEventListener('change', (e) => {
       const enabled = (e.target as HTMLInputElement).checked;
