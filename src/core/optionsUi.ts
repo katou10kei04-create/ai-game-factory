@@ -6,6 +6,7 @@ import {
   updateOptions,
 } from './options';
 import { SoundEngine } from './sound';
+import { resetAllGuides } from './tutorial';
 
 const MODAL_ID = 'agf-options-modal';
 const BTN_ID = 'agf-options-trigger';
@@ -80,8 +81,11 @@ export function openOptionsModal(): void {
         </div>
 
         <div class="opt-footer">
-          <button type="button" class="btn-secondary" id="opt-reset-btn">初期値に戻す</button>
-          <span class="opt-saved-note">変更は自動保存されます</span>
+          <div class="opt-footer-btns">
+            <button type="button" class="btn-secondary" id="opt-reset-btn">初期値に戻す</button>
+            <button type="button" class="btn-secondary" id="opt-guide-reset-btn">ガイド再表示</button>
+          </div>
+          <span class="opt-saved-note" id="opt-saved-note">変更は自動保存されます</span>
         </div>
       </div>
     `;
@@ -127,6 +131,12 @@ export function openOptionsModal(): void {
     modal.querySelector('#opt-reset-btn')?.addEventListener('click', () => {
       resetOptions();
       renderContent();
+    });
+
+    modal.querySelector('#opt-guide-reset-btn')?.addEventListener('click', () => {
+      resetAllGuides();
+      const note = modal.querySelector('#opt-saved-note');
+      if (note) note.textContent = '次回ゲーム起動時にガイドを再表示します';
     });
   };
 

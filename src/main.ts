@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import './style.css';
 import { createGameConfig } from './core/config';
 import { mountFloatingOptionsButton } from './core/optionsUi';
+import { showFirstTimeGuideIfNeeded } from './core/tutorial';
 import { renderConsole } from './console/renderConsole';
 import { findGameById } from './games/registry';
 import { renderPortal } from './portal/renderPortal';
@@ -29,6 +30,11 @@ if (params.get('console') === '1') {
     backLink.addEventListener('pointerdown', (e) => e.stopPropagation());
     document.body.appendChild(backLink);
     mountFloatingOptionsButton();
+    showFirstTimeGuideIfNeeded({
+      gameId: requestedGame.id,
+      title: requestedGame.title,
+      steps: requestedGame.guideSteps,
+    });
 
     const config = createGameConfig([requestedGame.createScene()]);
     new Phaser.Game(config);

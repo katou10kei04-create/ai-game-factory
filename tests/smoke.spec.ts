@@ -26,6 +26,20 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     await page.locator('#opt-reset-btn').click();
     await page.locator('#opt-close-btn').click();
 
+    // ランキングモーダルの開閉確認
+    await page.locator('.rank-open-btn').first().click();
+    await expect(page.locator('#agf-leaderboard-modal')).toBeVisible();
+    await page.locator('#lb-close-btn').click();
+    await expect(page.locator('#agf-leaderboard-modal')).toHaveCount(0);
+
+    // 初回3秒ガイドの表示と既読永続化（testModeなし）
+    await page.goto('/?game=gravity-flip-60');
+    await expect(page.locator('#agf-guide-modal')).toBeVisible();
+    await page.locator('#guide-ok-btn').click();
+    await expect(page.locator('#agf-guide-modal')).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('#agf-guide-modal')).toHaveCount(0);
+
     await page.goto('/?console=1');
     await expect(page.getByRole('heading', { name: 'OPERATOR CONSOLE' })).toBeVisible();
     await expect(page.getByRole('button', { name: /次回作企画用データをコピー/ })).toBeVisible();

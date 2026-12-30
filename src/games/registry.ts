@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import type { GuideStep } from '../core/tutorial';
 import { DeepCatchScene } from '../game/DeepCatchScene';
 import { GravityFlipScene } from '../game/GravityFlipScene';
 import { OrbitTapScene } from '../game/OrbitTapScene';
@@ -15,6 +16,7 @@ export interface GameCatalogEntry {
   tags: string[];
   createdAt: string;
   status: 'live' | 'prototype';
+  guideSteps: GuideStep[];
   createScene: () => Phaser.Scene;
 }
 
@@ -36,6 +38,11 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
     tags: ['60秒アクション', 'ワンタップ', 'ニアミスコンボ'],
     createdAt: '2026-12-29',
     status: 'live',
+    guideSteps: [
+      { icon: '👆', text: 'タップ / Space で重力を左右に反転' },
+      { icon: '⚡', text: '障害物の直前でかわすと NEAR MISS コンボ！' },
+      { icon: '🏆', text: '60秒生き残ればクリア！ランキングに登録しよう' },
+    ],
     createScene: () => new GravityFlipScene(),
   },
   {
@@ -51,6 +58,11 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
     tags: ['60秒タイミング', 'ワンタップ', 'PERFECTコンボ'],
     createdAt: '2026-12-30',
     status: 'live',
+    guideSteps: [
+      { icon: '🎯', text: '光点が紫〜金の弧に重なった瞬間にタップ / Space' },
+      { icon: '✨', text: 'ど真ん中で PERFECT！連続成功で倍率アップ' },
+      { icon: '♥', text: '3回ミスで終了。60秒間撃ち抜いてハイスコアを狙え！' },
+    ],
     createScene: () => new OrbitTapScene(),
   },
   {
@@ -66,6 +78,11 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
     tags: ['収集＆図鑑', '自動稼働', '自動保存'],
     createdAt: '2026-12-30',
     status: 'live',
+    guideSteps: [
+      { icon: '💎', text: '中央の星晶コアをタップしてエネルギーを採掘' },
+      { icon: '🔮', text: 'スキャンで12種のクリスタルを発掘（5回ごとにRARE以上確定）' },
+      { icon: '💾', text: '自動保存＆閉じていても最大8時間オフライン稼働！' },
+    ],
     createScene: () => new StarForgeScene(),
   },
   {
@@ -81,6 +98,11 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
     tags: ['深海捕獲', '水槽稼働', '自動保存'],
     createdAt: '2026-12-30',
     status: 'live',
+    guideSteps: [
+      { icon: '🕸', text: '泳ぐ深海生物をタップして光ネットで捕獲' },
+      { icon: '🌊', text: '貯まったパールで深い層（DEPTH 2〜4）を解放' },
+      { icon: '💾', text: '捕まえた生物が水槽で自動稼働＆自動保存！' },
+    ],
     createScene: () => new DeepCatchScene(),
   },
 ];

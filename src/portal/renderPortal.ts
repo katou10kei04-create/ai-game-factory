@@ -1,3 +1,4 @@
+import { openLeaderboardModal } from '../core/leaderboard';
 import { openOptionsModal } from '../core/optionsUi';
 import { GAME_CATALOG } from '../games/registry';
 
@@ -19,7 +20,10 @@ export function renderPortal(root: HTMLElement): void {
         </div>
         <div class="game-card-footer">
           <span class="game-date">${game.createdAt}</span>
-          <a class="play-btn" href="?game=${encodeURIComponent(game.id)}">▶ PLAY</a>
+          <div class="card-cta-row">
+            <button type="button" class="btn-secondary rank-open-btn" data-rank-id="${game.id}" data-rank-title="${game.title}">🏆</button>
+            <a class="play-btn" href="?game=${encodeURIComponent(game.id)}">▶ PLAY</a>
+          </div>
         </div>
       </article>
     `,
@@ -50,5 +54,15 @@ export function renderPortal(root: HTMLElement): void {
 
   root.querySelector('#portal-options-btn')?.addEventListener('click', () => {
     openOptionsModal();
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('.rank-open-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.rankId;
+      const title = btn.dataset.rankTitle;
+      if (id && title) {
+        openLeaderboardModal({ gameId: id, gameTitle: title });
+      }
+    });
   });
 }

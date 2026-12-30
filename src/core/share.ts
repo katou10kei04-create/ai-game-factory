@@ -1,3 +1,5 @@
+import { openLeaderboardModal } from './leaderboard';
+
 export interface ShareOverlayOptions {
   gameId: string;
   gameTitle: string;
@@ -82,9 +84,25 @@ export function showShareOverlay(opts: ShareOverlayOptions): void {
     opts.onShareClick?.('x');
   });
 
+  const rankBtn = document.createElement('button');
+  rankBtn.type = 'button';
+  rankBtn.className = 'share-btn share-btn-rank';
+  rankBtn.textContent = '🏆 ランキング';
+  rankBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openLeaderboardModal({
+      gameId: opts.gameId,
+      gameTitle: opts.gameTitle,
+      currentScore: opts.score,
+      cleared: opts.cleared,
+      metaText: opts.extraText,
+    });
+  });
+
   const row = document.createElement('div');
   row.className = 'share-btn-row';
   row.appendChild(copyBtn);
+  row.appendChild(rankBtn);
   row.appendChild(xLink);
 
   bar.appendChild(row);

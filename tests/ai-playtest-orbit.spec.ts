@@ -10,6 +10,10 @@ test.describe('AIプレイテスト #02 ORBIT TAP（本番60秒クリア可能�
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
 
     await page.goto('/?game=orbit-tap-60');
+    const guideBtn = page.locator('#guide-ok-btn');
+    if (await guideBtn.isVisible({ timeout: 1000 }).catch(() => false)) {
+      await guideBtn.click();
+    }
     await expect(page.locator('canvas')).toBeVisible();
     await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'title');
 
