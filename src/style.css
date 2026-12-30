@@ -2981,3 +2981,113 @@ canvas {
   from { transform: translateX(0) scale(1); }
   to { transform: translateX(-78px) scale(0.9); }
 }
+
+/* ==========================================================================
+   #07 Persistent Three.js 3D Studio Shell
+   ========================================================================== */
+.blr-3d-shell {
+  position: relative;
+  flex: 1;
+  min-height: 490px;
+  border-radius: 22px;
+  overflow: hidden;
+  background: #090f22;
+  border: 2px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.blr-3d-canvas-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.blr-3d-canvas-wrap canvas {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.blr-3d-top-hud {
+  position: relative;
+  z-index: 4;
+  padding: 12px 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.blr-3d-kinetic-layer {
+  position: relative;
+  z-index: 5;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  pointer-events: none;
+}
+
+.blr-3d-reveal-callout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.blr-3d-reveal-title {
+  font-size: 22px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.85);
+  transform: rotate(-3deg) skewX(-6deg);
+  animation: blrSlideCut 0.28s cubic-bezier(0.2, 1.35, 0.35, 1) forwards;
+}
+
+.blr-3d-bottom-hud {
+  position: relative;
+  z-index: 4;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: linear-gradient(180deg, transparent 0%, rgba(9, 15, 34, 0.88) 42%);
+}
+
+.blr-3d-pick-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.blr-3d-pick-btn {
+  padding: 11px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.88);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.blr-3d-pick-btn.is-left:hover {
+  border-color: #38bdf8;
+  transform: translateY(-2px);
+}
+
+.blr-3d-pick-btn.is-right:hover {
+  border-color: #ec4899;
+  transform: translateY(-2px);
+}
+
+.blr-3d-pick-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
