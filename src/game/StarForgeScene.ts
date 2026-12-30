@@ -1,5 +1,11 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, isTestMode } from '../core/config';
+import {
+  closeGachaOverlay,
+  playGachaReveal,
+  renderGemSvg,
+  type GachaRarity,
+} from '../core/gachaFx';
 import { publishGameState } from '../core/gameState';
 import {
   ensureCommonTextures,
@@ -19,17 +25,17 @@ import { TelemetryClient } from '../core/telemetry';
 
 const GAME_ID = 'star-forge-collect';
 const SAVE_VERSION = 1;
-
-type Rarity = 'COMMON' | 'RARE' | 'EPIC' | 'LEGEND';
+const PITY_INTERVAL = 5; // 5回ごとに RARE 以上確定
 
 interface CrystalSpec {
   id: string;
   name: string;
-  rarity: Rarity;
+  rarity: GachaRarity;
   color: number;
   hex: string;
   rateBonus: number;
   weight: number;
+  imageUrl?: string;
 }
 
 const CRYSTALS: CrystalSpec[] = [
@@ -43,8 +49,15 @@ const CRYSTALS: CrystalSpec[] = [
   { id: 'citrine', name: '彗星シトリン', rarity: 'RARE', color: 0xfacc15, hex: '#facc15', rateBonus: 3.4, weight: 8 },
   { id: 'prism', name: 'プリズムコア', rarity: 'EPIC', color: 0xe879f9, hex: '#e879f9', rateBonus: 6.0, weight: 5 },
   { id: 'nova', name: '超新星オパール', rarity: 'EPIC', color: 0x2dd4bf, hex: '#2dd4bf', rateBonus: 7.5, weight: 4 },
-  { id: 'eclipse', name: '蝕の黒曜石', rarity: 'LEGEND', color: 0xf97316, hex: '#f97316', rateBonus: 14.0, weight: 2 },
-  { id: 'celestia', name: '天界セレスティア', rarity: 'LEGEND', color: 0xfef08a, hex: '#fef08a', rateBonus: 22.0, weight: 1 },
+  { id: 'eclipse', name: '蝕の黒曜石', rarity: 'LEGEND', color: 0xf97316, hex: '#f97316', rateBonus: 14.0, weight: 2, imageUrl: './assets/star-forge/legend.jpg' },
+  { id: 'celestia', name: '天界セレスティア', rarity: 'LEGEND', color: 0xfef08a, hex: '#fef08a', rateBonus: 22.0, weight: 1.2, imageUrl: './assets/star-forge/legend.jpg' },
+];
+
+const MILESTONES = [
+  { target: 3, mult: 1.5, label: '図鑑3種' },
+  { target: 6, mult: 2.0, label: '図鑑6種' },
+  { target: 9, mult: 3.0, label: '図鑑9種' },
+  { target: 12, mult: 5.0, label: '図鑑コンプ' },
 ];
 
 interface StarForgeSave {
@@ -65,15 +78,10 @@ const DEFAULT_SAVE: StarForgeSave = {
   collection: {},
 };
 
-const RARITY_COLOR: Record<Rarity, string> = {
-  COMMON: '#94a3b8',
-  RARE: '#38bdf8',
-  EPIC: '#e879f9',
-  LEGEND: '#fbbf24',
-};
+const CORE_Y = 344;
 
 /**
- * #03 STAR FORGE — 採掘・自動稼働・12種クリスタル図鑑コレクション（自動保存＆オフライン稼働対応）
+ * #03 STAR FORGE V2 — 生成AIアート × ソシャゲ式ガチャ演出 × 天井＆マイルストーン × 自動保存
  */
 export class StarForgeScene extends Phaser.Scene {
   private readonly telemetry = new TelemetryClient(GAME_ID);
@@ -81,24 +89,24 @@ export class StarForgeScene extends Phaser.Scene {
   private readonly testMode = isTestMode();
 
   private save: StarForgeSave = structuredClone(DEFAULT_SAVE);
+  private displayedEnergy = 0;
   private sessionStartMs = 0;
   private autoSaveAccMs = 0;
-  private offlineBannerText = '';
-
-  private coreGraphics!: Phaser.GameObjects.Container;
-  private coreDiamond!: Phaser.GameObjects.Polygon;
-  private orbitDrones: Phaser.GameObjects.Arc[] = [];
+  private hudSyncAccMs = 0;
   private orbitAngle = 0;
+
+  private coreSprite!: Phaser.GameObjects.Image;
+  private coreGlowRing!: Phaser.GameObjects.Arc;
+  private outerMagicRing!: Phaser.GameObjects.Arc;
+  private orbitDrones: Phaser.GameObjects.Arc[] = [];
+  private twinklingStars: Array<{ dot: Phaser.GameObjects.Arc; phase: number; speed: number }> = [];
 
   private energyText!: Phaser.GameObjects.Text;
   private rateText!: Phaser.GameObjects.Text;
   private dexText!: Phaser.GameObjects.Text;
-  private scanCostText!: Phaser.GameObjects.Text;
-  private droneCostText!: Phaser.GameObjects.Text;
-  private tapCostText!: Phaser.GameObjects.Text;
-  private lastDropText!: Phaser.GameObjects.Text;
   private muteButton!: Phaser.GameObjects.Text;
 
+  private hudDock?: HTMLDivElement;
   private dexModal?: HTMLDivElement;
   private unbindAbandon?: () => void;
 
@@ -106,15 +114,21 @@ export class StarForgeScene extends Phaser.Scene {
     super('StarForgeScene');
   }
 
+  preload(): void {
+    this.load.image('sf-bg', './assets/star-forge/bg.jpg');
+    this.load.image('sf-core', './assets/star-forge/core.jpg');
+  }
+
   create(): void {
     ensureCommonTextures(this);
-    this.cameras.main.setBackgroundColor('#090d1a');
+    this.cameras.main.setBackgroundColor('#060914');
     this.sessionStartMs = this.time.now;
 
     // セーブ読み込み＋オフライン稼働分の回収
     const loaded = loadGameSave<StarForgeSave>(GAME_ID, SAVE_VERSION, DEFAULT_SAVE);
     this.save = loaded.data;
 
+    let offlineBanner = '';
     const offlineSec = getOfflineSeconds(loaded.savedAt);
     const rate = this.getAutoRate();
     if (offlineSec > 0 && rate > 0) {
@@ -122,18 +136,19 @@ export class StarForgeScene extends Phaser.Scene {
       if (gained > 0) {
         this.save.energy += gained;
         this.save.totalEnergy += gained;
-        this.offlineBannerText = `オフライン稼働 (${offlineSec}s) で +${gained} 回収！`;
+        offlineBanner = `オフライン稼働 (${offlineSec}s) で +${gained.toLocaleString()} 回収！`;
         this.persist();
       }
     }
+    this.displayedEnergy = this.save.energy;
 
-    this.createBackground();
+    this.createBackdropAndAtmosphere();
     this.createCore();
-    this.createHud();
-    this.createActionButtons();
+    this.createTopHud();
+    this.mountGlassHudDock();
 
-    if (this.offlineBannerText) {
-      spawnFloatingText(this, GAME_WIDTH / 2, 165, this.offlineBannerText, '#34d399', '14px');
+    if (offlineBanner) {
+      spawnFloatingText(this, GAME_WIDTH / 2, 178, offlineBanner, '#34d399', '14px');
     }
 
     this.telemetry.track('page_open', {
@@ -160,15 +175,31 @@ export class StarForgeScene extends Phaser.Scene {
       this.persist();
       this.unbindAbandon?.();
       this.closeDexModal();
+      closeGachaOverlay();
+      this.hudDock?.remove();
       hideShareOverlay();
     });
 
     this.rebuildDrones();
-    this.syncUiAndState();
+    this.syncUiAndState(true);
+  }
+
+  private getMilestoneMultiplier(): number {
+    const discovered = this.getDiscoveredCount();
+    let mult = 1;
+    for (const m of MILESTONES) {
+      if (discovered >= m.target) mult = m.mult;
+    }
+    return mult;
+  }
+
+  private getNextMilestone(): { target: number; mult: number; label: string } | null {
+    const discovered = this.getDiscoveredCount();
+    return MILESTONES.find((m) => discovered < m.target) ?? null;
   }
 
   private getTapPower(): number {
-    return 4 + (this.save.tapLevel - 1) * 3;
+    return Math.round((4 + (this.save.tapLevel - 1) * 3) * this.getMilestoneMultiplier());
   }
 
   private getCrystalRateBonus(): number {
@@ -176,7 +207,6 @@ export class StarForgeScene extends Phaser.Scene {
     for (const spec of CRYSTALS) {
       const count = this.save.collection[spec.id] ?? 0;
       if (count > 0) {
-        // 1個目で基本ボーナス、被りごとに+35%強化
         sum += spec.rateBonus * (1 + (count - 1) * 0.35);
       }
     }
@@ -184,12 +214,12 @@ export class StarForgeScene extends Phaser.Scene {
   }
 
   private getAutoRate(): number {
-    const droneBase = this.save.droneLevel * 1.5;
-    return Number((droneBase + this.getCrystalRateBonus()).toFixed(1));
+    const base = this.save.droneLevel * 1.5 + this.getCrystalRateBonus();
+    return Number((base * this.getMilestoneMultiplier()).toFixed(1));
   }
 
   private getScanCost(): number {
-    return 25 + Math.min(200, this.save.scans * 8);
+    return 25 + Math.min(220, this.save.scans * 8);
   }
 
   private getDroneCost(): number {
@@ -204,63 +234,88 @@ export class StarForgeScene extends Phaser.Scene {
     return CRYSTALS.filter((c) => (this.save.collection[c.id] ?? 0) > 0).length;
   }
 
+  private getPityRemaining(): number {
+    const mod = this.save.scans % PITY_INTERVAL;
+    return PITY_INTERVAL - mod;
+  }
+
   private persist(): void {
     writeGameSave(GAME_ID, SAVE_VERSION, this.save);
   }
 
-  private createBackground(): void {
-    for (let i = 0; i < 36; i++) {
-      this.add.circle(
-        Phaser.Math.Between(14, GAME_WIDTH - 14),
-        Phaser.Math.Between(20, GAME_HEIGHT - 20),
-        Phaser.Math.Between(1, 2),
-        0x334155,
-        Phaser.Math.FloatBetween(0.3, 0.85),
-      );
+  private createBackdropAndAtmosphere(): void {
+    // 生成AIの星雲背景
+    if (this.textures.exists('sf-bg')) {
+      const bg = this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, 'sf-bg').setDepth(0);
+      const scaleX = GAME_WIDTH / bg.width;
+      const scaleY = GAME_HEIGHT / bg.height;
+      bg.setScale(Math.max(scaleX, scaleY));
+      bg.setAlpha(0.92);
     }
 
-    this.add
-      .circle(GAME_WIDTH / 2, 330, 118)
-      .setStrokeStyle(1, 0x1e293b, 0.9);
-    this.add
-      .circle(GAME_WIDTH / 2, 330, 86)
-      .setStrokeStyle(1, 0x38bdf8, 0.25);
+    // 上下の視認性ビネット
+    this.add.rectangle(GAME_WIDTH / 2, 82, GAME_WIDTH, 164, 0x050814, 0.52).setDepth(1);
+    this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT - 140, GAME_WIDTH, 280, 0x050814, 0.62).setDepth(1);
+
+    // 瞬く星屑パーティクル
+    for (let i = 0; i < 32; i++) {
+      const dot = this.add
+        .circle(
+          Phaser.Math.Between(12, GAME_WIDTH - 12),
+          Phaser.Math.Between(24, GAME_HEIGHT - 220),
+          Phaser.Math.FloatBetween(1, 2.2),
+          i % 3 === 0 ? 0x7dd3fc : 0xfef08a,
+          0.5,
+        )
+        .setDepth(2);
+      this.twinklingStars.push({
+        dot,
+        phase: Math.random() * Math.PI * 2,
+        speed: Phaser.Math.FloatBetween(1.4, 3.2),
+      });
+    }
+
+    // 魔法陣／軌道リング
+    this.outerMagicRing = this.add
+      .circle(GAME_WIDTH / 2, CORE_Y, 126)
+      .setStrokeStyle(1.5, 0x38bdf8, 0.35)
+      .setDepth(3);
+    this.coreGlowRing = this.add
+      .circle(GAME_WIDTH / 2, CORE_Y, 96, 0x38bdf8, 0.08)
+      .setStrokeStyle(2, 0x7dd3fc, 0.45)
+      .setDepth(3);
   }
 
   private createCore(): void {
-    const halo = this.add.circle(0, 0, 74, 0x38bdf8, 0.14);
-    this.coreDiamond = this.add.polygon(
-      0,
-      0,
-      [0, -56, 46, 0, 0, 56, -46, 0],
-      0x38bdf8,
-      0.92,
-    );
-    this.coreDiamond.setStrokeStyle(3, 0xe0f2fe);
+    // 黒背景を ADD ブレンドで完全透過させて宇宙に星晶コアを浮かせる
+    this.coreSprite = this.add
+      .image(GAME_WIDTH / 2, CORE_Y, 'sf-core')
+      .setDisplaySize(176, 176)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(6);
 
-    const inner = this.add.polygon(
-      0,
-      0,
-      [0, -28, 22, 0, 0, 28, -22, 0],
-      0xffffff,
-      0.55,
-    );
+    // 常時の呼吸（浮遊）アニメーション
+    this.tweens.add({
+      targets: this.coreSprite,
+      y: CORE_Y - 7,
+      duration: 1800,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
 
-    const tapLabel = this.add
-      .text(0, 82, 'TAP CORE TO MINE', {
+    this.add
+      .text(GAME_WIDTH / 2, CORE_Y + 106, 'TAP CRYSTAL CORE TO MINE', {
         fontFamily: 'system-ui, sans-serif',
-        fontSize: '12px',
+        fontSize: '11px',
         fontStyle: 'bold',
         color: '#94a3b8',
       })
-      .setOrigin(0.5);
-
-    this.coreGraphics = this.add
-      .container(GAME_WIDTH / 2, 330, [halo, this.coreDiamond, inner, tapLabel])
-      .setDepth(6);
+      .setOrigin(0.5)
+      .setDepth(7);
 
     const hitZone = this.add
-      .circle(GAME_WIDTH / 2, 330, 88, 0xffffff, 0.001)
+      .circle(GAME_WIDTH / 2, CORE_Y, 96, 0xffffff, 0.001)
       .setDepth(8)
       .setInteractive({ useHandCursor: true });
 
@@ -269,7 +324,7 @@ export class StarForgeScene extends Phaser.Scene {
     });
 
     this.input.keyboard?.on('keydown-SPACE', () => {
-      this.mineTap(GAME_WIDTH / 2, 330);
+      this.mineTap(GAME_WIDTH / 2, CORE_Y);
     });
   }
 
@@ -278,69 +333,71 @@ export class StarForgeScene extends Phaser.Scene {
       d.destroy();
     }
     this.orbitDrones = [];
-    const visualCount = Math.min(8, this.save.droneLevel);
+    const visualCount = Math.min(10, this.save.droneLevel);
     for (let i = 0; i < visualCount; i++) {
       const drone = this.add
-        .circle(GAME_WIDTH / 2, 330, 5, 0x34d399)
-        .setStrokeStyle(2, 0xa7f3d0)
+        .circle(GAME_WIDTH / 2, CORE_Y, 4.5, 0x34d399)
+        .setStrokeStyle(2, 0xe0f2fe)
         .setDepth(7);
       this.orbitDrones.push(drone);
     }
   }
 
-  private createHud(): void {
+  private createTopHud(): void {
     this.add
-      .text(GAME_WIDTH / 2, 42, 'STAR FORGE', {
+      .text(GAME_WIDTH / 2, 34, 'STAR FORGE', {
         fontFamily: 'system-ui, sans-serif',
-        fontSize: '20px',
+        fontSize: '16px',
         fontStyle: 'bold',
-        color: '#38bdf8',
+        color: '#7dd3fc',
+        letterSpacing: 3,
       })
-      .setOrigin(0.5);
+      .setOrigin(0.5)
+      .setDepth(10);
 
     this.energyText = this.add
-      .text(GAME_WIDTH / 2, 74, '⚡ 0', {
+      .text(GAME_WIDTH / 2, 70, '⚡ 0', {
         fontFamily: 'system-ui, sans-serif',
-        fontSize: '36px',
+        fontSize: '38px',
         fontStyle: 'bold',
         color: '#f8fafc',
+        stroke: '#050814',
+        strokeThickness: 6,
       })
-      .setOrigin(0.5);
+      .setOrigin(0.5)
+      .setDepth(10);
 
     this.rateText = this.add
-      .text(GAME_WIDTH / 2, 114, '自動稼働 +0.0/s  |  採掘力 +4', {
+      .text(GAME_WIDTH / 2, 110, '', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '13px',
+        fontStyle: 'bold',
         color: '#34d399',
+        stroke: '#050814',
+        strokeThickness: 4,
       })
-      .setOrigin(0.5);
+      .setOrigin(0.5)
+      .setDepth(10);
 
     this.dexText = this.add
-      .text(GAME_WIDTH / 2, 138, '図鑑: 0 / 12  (自動保存 ON)', {
+      .text(GAME_WIDTH / 2, 134, '', {
         fontFamily: 'system-ui, sans-serif',
-        fontSize: '13px',
+        fontSize: '12px',
         fontStyle: 'bold',
         color: '#fbbf24',
+        stroke: '#050814',
+        strokeThickness: 4,
       })
-      .setOrigin(0.5);
-
-    this.lastDropText = this.add
-      .text(GAME_WIDTH / 2, 456, 'スキャンで未知のクリスタルを発掘しよう！', {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '14px',
-        fontStyle: 'bold',
-        color: '#cbd5e1',
-        align: 'center',
-      })
-      .setOrigin(0.5);
+      .setOrigin(0.5)
+      .setDepth(10);
 
     this.muteButton = this.add
-      .text(GAME_WIDTH - 24, 30, '🔊', {
+      .text(GAME_WIDTH - 22, 26, '🔊', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '20px',
       })
       .setOrigin(1, 0)
-      .setDepth(20)
+      .setDepth(25)
       .setInteractive({ useHandCursor: true });
 
     this.muteButton.on('pointerdown', () => {
@@ -349,126 +406,63 @@ export class StarForgeScene extends Phaser.Scene {
     });
   }
 
-  private createActionButtons(): void {
-    // 1. 発掘スキャン（ガチャ・収集）
-    this.scanCostText = this.makeButton(
-      GAME_WIDTH / 2,
-      526,
-      GAME_WIDTH - 48,
-      62,
-      0xa855f7,
-      '🔮 クリスタル発掘スキャン',
-      '',
-      () => this.scanCrystal(),
-    );
+  private mountGlassHudDock(): void {
+    this.hudDock?.remove();
+    const dock = document.createElement('div');
+    dock.className = 'sf-hud-dock';
+    dock.addEventListener('pointerdown', (e) => e.stopPropagation());
 
-    // 2. 自動ドローン強化 & 採掘力強化（横並び）
-    const halfW = (GAME_WIDTH - 60) / 2;
-    this.droneCostText = this.makeButton(
-      24 + halfW / 2,
-      608,
-      halfW,
-      64,
-      0x0ea5e9,
-      '🤖 自動ドローン',
-      '',
-      () => this.upgradeDrone(),
-    );
+    dock.innerHTML = `
+      <div class="sf-goal-bar">
+        <div class="sf-goal-row">
+          <span id="sf-pity-label">RARE以上確定まで あと5回</span>
+          <strong id="sf-milestone-label">次目標: 図鑑3種 → 全稼働 1.5x</strong>
+        </div>
+        <div class="sf-track"><div class="sf-fill" id="sf-pity-fill" style="width: 0%"></div></div>
+      </div>
 
-    this.tapCostText = this.makeButton(
-      GAME_WIDTH - 24 - halfW / 2,
-      608,
-      halfW,
-      64,
-      0x10b981,
-      '⛏ 採掘パワー',
-      '',
-      () => this.upgradeTap(),
-    );
+      <button type="button" class="sf-scan-btn" id="sf-scan-btn">
+        <div>
+          <div class="sf-scan-title">🔮 クリスタル発掘スキャン</div>
+          <div class="sf-scan-sub" id="sf-scan-sub">累計 0 回・5回ごとRARE以上確定</div>
+        </div>
+        <span class="sf-scan-cost" id="sf-scan-cost">⚡25</span>
+      </button>
 
-    // 3. 図鑑を見る & シェア（横並び）
-    this.makeButton(
-      24 + halfW / 2,
-      690,
-      halfW,
-      54,
-      0x334155,
-      '📖 クリスタル図鑑',
-      'コレクション確認',
-      () => this.openDexModal(),
-    );
+      <div class="sf-btn-grid">
+        <button type="button" class="sf-glass-btn" id="sf-drone-btn">
+          <strong>🤖 自動ドローン <em id="sf-drone-lv">Lv.1</em></strong>
+          <span id="sf-drone-cost">次: ⚡30 (+1.5/s)</span>
+        </button>
+        <button type="button" class="sf-glass-btn" id="sf-tap-btn">
+          <strong>⛏ 採掘パワー <em id="sf-tap-lv">Lv.1</em></strong>
+          <span id="sf-tap-cost">次: ⚡20 (+3/tap)</span>
+        </button>
+      </div>
 
-    this.makeButton(
-      GAME_WIDTH - 24 - halfW / 2,
-      690,
-      halfW,
-      54,
-      0x334155,
-      '📤 成果をシェア',
-      '図鑑達成率を共有',
-      () => this.openShare(),
-    );
+      <div class="sf-sub-row">
+        <button type="button" class="sf-mini-btn" id="sf-dex-btn">📖 図鑑 (0/12)</button>
+        <button type="button" class="sf-mini-btn" id="sf-share-btn">📤 成果をシェア</button>
+        <button type="button" class="sf-reset-btn" id="sf-reset-btn">初期化</button>
+      </div>
+    `;
 
-    // 保存リセット（控えめなテキストリンク）
-    const resetBtn = this.add
-      .text(GAME_WIDTH / 2, 756, 'セーブデータを初期化', {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '12px',
-        color: '#64748b',
-      })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true });
-
-    resetBtn.on('pointerdown', () => {
+    dock.querySelector('#sf-scan-btn')?.addEventListener('click', () => this.scanCrystal());
+    dock.querySelector('#sf-drone-btn')?.addEventListener('click', () => this.upgradeDrone());
+    dock.querySelector('#sf-tap-btn')?.addEventListener('click', () => this.upgradeTap());
+    dock.querySelector('#sf-dex-btn')?.addEventListener('click', () => this.openDexModal());
+    dock.querySelector('#sf-share-btn')?.addEventListener('click', () => this.openShare());
+    dock.querySelector('#sf-reset-btn')?.addEventListener('click', () => {
       clearGameSave(GAME_ID);
       this.save = structuredClone(DEFAULT_SAVE);
+      this.displayedEnergy = 0;
       this.persist();
       this.rebuildDrones();
-      this.lastDropText.setText('セーブデータを初期化しました');
-      this.syncUiAndState();
-    });
-  }
-
-  private makeButton(
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    color: number,
-    title: string,
-    sub: string,
-    onClick: () => void,
-  ): Phaser.GameObjects.Text {
-    const bg = this.add
-      .rectangle(x, y, w, h, color, 0.9)
-      .setStrokeStyle(2, 0xf8fafc, 0.25)
-      .setInteractive({ useHandCursor: true });
-
-    this.add
-      .text(x, y - 10, title, {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '15px',
-        fontStyle: 'bold',
-        color: '#f8fafc',
-      })
-      .setOrigin(0.5);
-
-    const subText = this.add
-      .text(x, y + 12, sub, {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '12px',
-        color: '#e2e8f0',
-      })
-      .setOrigin(0.5);
-
-    bg.on('pointerdown', () => {
-      this.soundEngine.unlock();
-      bg.setScale(0.96);
-      this.tweens.add({ targets: bg, scale: 1, duration: 100 });
-      onClick();
+      this.syncUiAndState(true);
     });
 
-    return subText;
+    document.body.appendChild(dock);
+    this.hudDock = dock;
   }
 
   private mineTap(x: number, y: number): void {
@@ -478,66 +472,86 @@ export class StarForgeScene extends Phaser.Scene {
     this.save.totalEnergy += gain;
 
     this.soundEngine.playFlip(Math.random() > 0.5);
-    this.coreGraphics.setScale(1.1);
+
+    this.coreSprite.setDisplaySize(196, 196);
     this.tweens.add({
-      targets: this.coreGraphics,
-      scale: 1,
-      duration: 110,
-      ease: 'Quad.easeOut',
+      targets: this.coreSprite,
+      displayWidth: 176,
+      displayHeight: 176,
+      duration: 130,
+      ease: 'Back.easeOut',
     });
-    spawnBurst(this, x, y, 0x38bdf8, 8, [60, 170]);
-    spawnFloatingText(this, x, y - 18, `+${gain}`, '#38bdf8', '16px');
+
+    spawnShockwave(this, x, y, 0x38bdf8, 44);
+    spawnBurst(this, x, y, 0x7dd3fc, 10, [70, 190]);
+    spawnFloatingText(this, x, y - 22, `+${gain}`, '#7dd3fc', '17px');
 
     this.persist();
-    this.syncUiAndState();
+    this.syncUiAndState(true);
   }
 
-  private rollCrystal(): CrystalSpec {
-    const totalWeight = CRYSTALS.reduce((acc, c) => acc + c.weight, 0);
+  private rollCrystal(guaranteeRarePlus: boolean): CrystalSpec {
+    const pool = guaranteeRarePlus
+      ? CRYSTALS.filter((c) => c.rarity !== 'COMMON')
+      : CRYSTALS;
+    const totalWeight = pool.reduce((acc, c) => acc + c.weight, 0);
     let r = Math.random() * totalWeight;
-    for (const c of CRYSTALS) {
+    for (const c of pool) {
       r -= c.weight;
       if (r <= 0) return c;
     }
-    return CRYSTALS[0];
+    return pool[0];
   }
 
   private scanCrystal(): void {
+    this.soundEngine.unlock();
     const cost = this.getScanCost();
     if (this.save.energy < cost) {
       this.soundEngine.playLand();
-      spawnFloatingText(this, GAME_WIDTH / 2, 488, `エネルギー不足 (あと${Math.ceil(cost - this.save.energy)})`, '#f87171', '14px');
+      spawnFloatingText(
+        this,
+        GAME_WIDTH / 2,
+        CORE_Y + 60,
+        `エネルギー不足 (あと⚡${Math.ceil(cost - this.save.energy)})`,
+        '#f87171',
+        '14px',
+      );
       return;
     }
 
     this.save.energy -= cost;
     this.save.scans += 1;
+    const isPity = this.save.scans % PITY_INTERVAL === 0;
 
-    const drop = this.rollCrystal();
+    const drop = this.rollCrystal(isPity);
     const prevCount = this.save.collection[drop.id] ?? 0;
     this.save.collection[drop.id] = prevCount + 1;
     const isNew = prevCount === 0;
+    const newLv = prevCount + 1;
 
-    this.coreDiamond.setFillStyle(drop.color, 0.95);
-    spawnBurst(this, GAME_WIDTH / 2, 330, drop.color, isNew ? 28 : 16, [90, 280]);
-    spawnShockwave(this, GAME_WIDTH / 2, 330, drop.color, isNew ? 92 : 60);
+    spawnBurst(this, GAME_WIDTH / 2, CORE_Y, drop.color, isNew ? 28 : 16, [90, 280]);
+    spawnShockwave(this, GAME_WIDTH / 2, CORE_Y, drop.color, 110);
 
-    if (isNew) {
-      this.soundEngine.playClear();
-      spawnFloatingText(this, GAME_WIDTH / 2, 240, `NEW! ${drop.name}`, RARITY_COLOR[drop.rarity], '20px');
-      this.lastDropText.setText(`✨ 新発見 [${drop.rarity}] ${drop.name} (+${drop.rateBonus}/s)`);
-      this.lastDropText.setColor(RARITY_COLOR[drop.rarity]);
-    } else {
-      this.soundEngine.playNearMiss(prevCount + 1);
-      this.lastDropText.setText(`[${drop.rarity}] ${drop.name} Lv.${prevCount + 1} に強化！`);
-      this.lastDropText.setColor('#e2e8f0');
-    }
+    playGachaReveal({
+      name: drop.name,
+      rarity: drop.rarity,
+      colorHex: drop.hex,
+      subtitle: isNew
+        ? `自動稼働ベース +${drop.rateBonus}/s を恒久獲得！`
+        : `重複合成で強化！稼働効率がさらに +35% アップ`,
+      badgeText: `LEVEL UP! Lv.${newLv}`,
+      isNew,
+      imageUrl: drop.imageUrl,
+      sound: this.soundEngine,
+      instant: this.testMode,
+    });
 
     this.persist();
-    this.syncUiAndState();
+    this.syncUiAndState(true);
   }
 
   private upgradeDrone(): void {
+    this.soundEngine.unlock();
     const cost = this.getDroneCost();
     if (this.save.energy < cost) {
       this.soundEngine.playLand();
@@ -547,12 +561,14 @@ export class StarForgeScene extends Phaser.Scene {
     this.save.droneLevel += 1;
     this.soundEngine.playPhaseUp();
     this.rebuildDrones();
-    spawnFloatingText(this, GAME_WIDTH / 2, 570, `ドローン Lv.${this.save.droneLevel}!`, '#38bdf8', '16px');
+    spawnShockwave(this, GAME_WIDTH / 2, CORE_Y, 0x34d399, 130);
+    spawnFloatingText(this, GAME_WIDTH / 2, CORE_Y - 70, `ドローン Lv.${this.save.droneLevel}!`, '#34d399', '18px');
     this.persist();
-    this.syncUiAndState();
+    this.syncUiAndState(true);
   }
 
   private upgradeTap(): void {
+    this.soundEngine.unlock();
     const cost = this.getTapCost();
     if (this.save.energy < cost) {
       this.soundEngine.playLand();
@@ -561,9 +577,9 @@ export class StarForgeScene extends Phaser.Scene {
     this.save.energy -= cost;
     this.save.tapLevel += 1;
     this.soundEngine.playPhaseUp();
-    spawnFloatingText(this, GAME_WIDTH / 2, 570, `採掘力 +${this.getTapPower()}!`, '#34d399', '16px');
+    spawnFloatingText(this, GAME_WIDTH / 2, CORE_Y - 70, `採掘パワー +${this.getTapPower()}!`, '#38bdf8', '18px');
     this.persist();
-    this.syncUiAndState();
+    this.syncUiAndState(true);
   }
 
   private openShare(): void {
@@ -573,7 +589,7 @@ export class StarForgeScene extends Phaser.Scene {
       gameTitle: 'STAR FORGE',
       score: Math.floor(this.save.totalEnergy),
       cleared: count === CRYSTALS.length,
-      extraText: `図鑑 ${count}/${CRYSTALS.length} ・自動稼働 +${this.getAutoRate()}/s`,
+      extraText: `図鑑 ${count}/${CRYSTALS.length} ・稼働 +${this.getAutoRate()}/s`,
       onShareClick: (channel) => {
         this.telemetry.track('share_click', {
           channel,
@@ -593,9 +609,14 @@ export class StarForgeScene extends Phaser.Scene {
     const cards = CRYSTALS.map((c) => {
       const count = this.save.collection[c.id] ?? 0;
       const owned = count > 0;
+      const iconHtml =
+        owned && c.imageUrl
+          ? `<img src="${c.imageUrl}" alt="${c.name}" class="dex-art-thumb" />`
+          : renderGemSvg(owned ? c.hex : '#334155', owned ? c.rarity : 'COMMON', 54);
+
       return `
         <div class="dex-item ${owned ? 'dex-owned' : 'dex-locked'}" style="--dex-color: ${c.hex}">
-          <div class="dex-dot"></div>
+          <div class="dex-gem-holder">${iconHtml}</div>
           <div class="dex-rarity">${c.rarity}</div>
           <div class="dex-name">${owned ? c.name : '???'}</div>
           <div class="dex-meta">${owned ? `Lv.${count} (+${(c.rateBonus * (1 + (count - 1) * 0.35)).toFixed(1)}/s)` : '未発見'}</div>
@@ -613,9 +634,7 @@ export class StarForgeScene extends Phaser.Scene {
       </div>
     `;
 
-    modal.querySelector('#dex-close-btn')?.addEventListener('click', () => {
-      this.closeDexModal();
-    });
+    modal.querySelector('#dex-close-btn')?.addEventListener('click', () => this.closeDexModal());
     modal.addEventListener('click', (e) => {
       if (e.target === modal) this.closeDexModal();
     });
@@ -629,45 +648,95 @@ export class StarForgeScene extends Phaser.Scene {
     this.dexModal = undefined;
   }
 
-  update(_time: number, delta: number): void {
+  update(time: number, delta: number): void {
     const dt = Math.min(delta, 100) / 1000;
     const rate = this.getAutoRate();
 
-    // 自動稼働で毎フレームエネルギーが貯まる
     if (rate > 0) {
       const gain = rate * dt;
       this.save.energy += gain;
       this.save.totalEnergy += gain;
     }
 
-    // ドローン周回アニメーション
-    this.orbitAngle += dt * 1.4;
+    // 数値の滑らかなカウントアップ
+    this.displayedEnergy += (this.save.energy - this.displayedEnergy) * Math.min(1, dt * 12);
+
+    // 星屑の瞬き＆リング脈動
+    for (const s of this.twinklingStars) {
+      s.dot.alpha = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(time * 0.001 * s.speed + s.phase));
+    }
+    const pulse = 1 + Math.sin(time * 0.0025) * 0.04;
+    this.coreGlowRing.setScale(pulse);
+    this.outerMagicRing.setScale(1 + Math.cos(time * 0.0018) * 0.02);
+
+    // ドローン周回
+    this.orbitAngle += dt * 1.35;
     this.orbitDrones.forEach((drone, idx) => {
       const a = this.orbitAngle + (idx / this.orbitDrones.length) * Math.PI * 2;
       drone.setPosition(
-        GAME_WIDTH / 2 + Math.cos(a) * 116,
-        330 + Math.sin(a) * 116,
+        GAME_WIDTH / 2 + Math.cos(a) * 126,
+        CORE_Y + Math.sin(a) * 126,
       );
     });
 
-    // 2秒ごとに自動保存
     this.autoSaveAccMs += delta;
     if (this.autoSaveAccMs >= 2000) {
       this.autoSaveAccMs = 0;
       this.persist();
     }
 
-    this.syncUiAndState();
+    this.hudSyncAccMs += delta;
+    const syncDom = this.hudSyncAccMs >= 120;
+    if (syncDom) this.hudSyncAccMs = 0;
+    this.syncUiAndState(syncDom);
   }
 
-  private syncUiAndState(): void {
+  private syncUiAndState(updateDom: boolean): void {
     const discovered = this.getDiscoveredCount();
-    this.energyText.setText(`⚡ ${Math.floor(this.save.energy).toLocaleString()}`);
-    this.rateText.setText(`自動稼働 +${this.getAutoRate()}/s  |  採掘力 +${this.getTapPower()}`);
-    this.dexText.setText(`図鑑: ${discovered} / ${CRYSTALS.length}  (自動保存 ON)`);
-    this.scanCostText.setText(`必要: ⚡${this.getScanCost()} (累計${this.save.scans}回)`);
-    this.droneCostText.setText(`Lv.${this.save.droneLevel} → 次: ⚡${this.getDroneCost()}`);
-    this.tapCostText.setText(`Lv.${this.save.tapLevel} → 次: ⚡${this.getTapCost()}`);
+    const mult = this.getMilestoneMultiplier();
+
+    this.energyText.setText(`⚡ ${Math.floor(this.displayedEnergy).toLocaleString()}`);
+    this.rateText.setText(
+      `自動稼働 +${this.getAutoRate()}/s  |  採掘 +${this.getTapPower()}${mult > 1 ? `  (図鑑倍率 ${mult}x)` : ''}`,
+    );
+    this.dexText.setText(`図鑑: ${discovered} / ${CRYSTALS.length}  ·  自動保存 ON`);
+
+    if (updateDom && this.hudDock) {
+      const scanCost = this.getScanCost();
+      const droneCost = this.getDroneCost();
+      const tapCost = this.getTapCost();
+      const pityRem = this.getPityRemaining();
+      const pityPct = ((PITY_INTERVAL - pityRem) / PITY_INTERVAL) * 100;
+      const nextM = this.getNextMilestone();
+
+      const setTxt = (id: string, val: string) => {
+        const el = this.hudDock?.querySelector(`#${id}`);
+        if (el) el.textContent = val;
+      };
+
+      setTxt('sf-pity-label', pityRem === 1 ? '⚡ 次回スキャン RARE以上確定！' : `RARE以上確定まで あと${pityRem}回`);
+      setTxt(
+        'sf-milestone-label',
+        nextM ? `次目標: ${nextM.label} → 全稼働 ${nextM.mult}x` : '👑 全図鑑コンプリート (5.0x)',
+      );
+      const fillEl = this.hudDock.querySelector<HTMLElement>('#sf-pity-fill');
+      if (fillEl) fillEl.style.width = `${pityPct}%`;
+
+      setTxt('sf-scan-sub', `累計 ${this.save.scans} 回・5回ごとRARE以上確定`);
+      setTxt('sf-scan-cost', `⚡${scanCost}`);
+      const scanBtn = this.hudDock.querySelector('#sf-scan-btn');
+      scanBtn?.classList.toggle('is-disabled', this.save.energy < scanCost);
+
+      setTxt('sf-drone-lv', `Lv.${this.save.droneLevel}`);
+      setTxt('sf-drone-cost', `次: ⚡${droneCost}`);
+      this.hudDock.querySelector('#sf-drone-btn')?.classList.toggle('sf-can-buy', this.save.energy >= droneCost);
+
+      setTxt('sf-tap-lv', `Lv.${this.save.tapLevel}`);
+      setTxt('sf-tap-cost', `次: ⚡${tapCost}`);
+      this.hudDock.querySelector('#sf-tap-btn')?.classList.toggle('sf-can-buy', this.save.energy >= tapCost);
+
+      setTxt('sf-dex-btn', `📖 図鑑 (${discovered}/${CRYSTALS.length})`);
+    }
 
     publishGameState({
       gameId: GAME_ID,
@@ -685,6 +754,8 @@ export class StarForgeScene extends Phaser.Scene {
         droneLevel: this.save.droneLevel,
         tapLevel: this.save.tapLevel,
         scans: this.save.scans,
+        pityRemaining: this.getPityRemaining(),
+        milestoneMultiplier: mult,
         discoveredCount: discovered,
         totalSpecies: CRYSTALS.length,
       },

@@ -116,6 +116,54 @@ export class SoundEngine {
     });
   }
 
+  /** ガチャ／発掘チャージ音（0.45秒かけて上昇） */
+  playCharge(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 180, 720, 0.44, 'sine', 0.14, now);
+    this.tone(ctx, 270, 1080, 0.44, 'triangle', 0.08, now + 0.04);
+  }
+
+  /** 昇格（Fake-out）時のガラスが割れて跳ね上がるような衝撃音 */
+  playUpgradeCrack(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, 0.12, 0.2, now);
+    this.tone(ctx, 620, 1480, 0.18, 'sawtooth', 0.11, now);
+    this.tone(ctx, 930, 1860, 0.22, 'sine', 0.15, now + 0.05);
+  }
+
+  /** レア度別の解放ファンファーレ */
+  playRarityReveal(rarity: 'COMMON' | 'RARE' | 'EPIC' | 'LEGEND'): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (rarity === 'COMMON') {
+      this.tone(ctx, 440, 587.33, 0.14, 'triangle', 0.14, now);
+      return;
+    }
+    if (rarity === 'RARE') {
+      [523.25, 659.25, 783.99].forEach((f, i) => {
+        this.tone(ctx, f, f * 1.01, 0.16, 'triangle', 0.15, now + i * 0.07);
+      });
+      return;
+    }
+    if (rarity === 'EPIC') {
+      [523.25, 659.25, 783.99, 987.77, 1046.5].forEach((f, i) => {
+        this.tone(ctx, f, f * 1.02, 0.22, 'triangle', 0.17, now + i * 0.065);
+      });
+      return;
+    }
+    // LEGEND: 重厚な和音＋キラキラ高音アルペジオ
+    this.tone(ctx, 261.63, 261.63, 0.55, 'sawtooth', 0.08, now);
+    [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((f, i) => {
+      this.tone(ctx, f, f * 1.02, 0.28, 'sine', 0.18, now + i * 0.07);
+      this.tone(ctx, f * 1.5, f * 1.5, 0.18, 'triangle', 0.08, now + i * 0.07 + 0.03);
+    });
+  }
+
   private tone(
     ctx: AudioContext,
     startFreq: number,

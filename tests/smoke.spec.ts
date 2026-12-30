@@ -157,7 +157,7 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     expect(errors).toEqual([]);
   });
 
-  test('STAR FORGE: 採掘・自動稼働・リロード後のセーブ復元が動作する', async ({
+  test('STAR FORGE: 採掘・発掘ガチャ演出・リロード後のセーブ復元が動作する', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -167,26 +167,36 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     await expect(page.locator('canvas')).toBeVisible();
     await page.waitForFunction(() => window.__GAME_STATE__?.gameId === 'star-forge-collect');
 
-    // Spaceで数回採掘
-    for (let i = 0; i < 4; i++) {
+    // Spaceで採掘してスキャン費用(25)以上を貯める
+    for (let i = 0; i < 7; i++) {
       await page.keyboard.press('Space');
     }
     await page.waitForFunction(
-      () => ((window.__GAME_STATE__?.custom?.totalEnergy as number) ?? 0) >= 16,
+      () => ((window.__GAME_STATE__?.custom?.energy as number) ?? 0) >= 25,
     );
 
-    const beforeReload = await page.evaluate(
-      () => (window.__GAME_STATE__?.custom?.totalEnergy as number) ?? 0,
+    // 発掘スキャンボタンをクリックしてソシャゲ式カード降臨を確認
+    await page.locator('#sf-scan-btn').click();
+    await expect(page.locator('#agf-gacha-overlay .gacha-card')).toBeVisible();
+    await page.locator('#agf-gacha-overlay').click();
+    await expect(page.locator('#agf-gacha-overlay')).toHaveCount(0);
+
+    await page.waitForFunction(
+      () =>
+        ((window.__GAME_STATE__?.custom?.scans as number) ?? 0) >= 1 &&
+        ((window.__GAME_STATE__?.custom?.discoveredCount as number) ?? 0) >= 1,
     );
 
-    // リロードしてセーブ復元を確認
+    // リロードして図鑑とスキャン回数が復元されることを確認
     await page.reload();
     await page.waitForFunction(() => window.__GAME_STATE__?.gameId === 'star-forge-collect');
-    const afterReload = await page.evaluate(
-      () => (window.__GAME_STATE__?.custom?.totalEnergy as number) ?? 0,
-    );
+    const restored = await page.evaluate(() => ({
+      scans: (window.__GAME_STATE__?.custom?.scans as number) ?? 0,
+      discovered: (window.__GAME_STATE__?.custom?.discoveredCount as number) ?? 0,
+    }));
 
-    expect(afterReload).toBeGreaterThanOrEqual(beforeReload);
+    expect(restored.scans).toBeGreaterThanOrEqual(1);
+    expect(restored.discovered).toBeGreaterThanOrEqual(1);
     expect(errors).toEqual([]);
   });
 
