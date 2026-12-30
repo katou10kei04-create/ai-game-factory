@@ -21,14 +21,18 @@ body.ui-scroll {
 }
 
 #game-root {
-  width: 100%;
-  min-height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  width: 100vw;
+  height: 100dvh;
+  position: relative;
+  overflow: hidden;
+  display: block;
 }
 
 body.ui-scroll #game-root {
+  width: 100%;
+  height: auto;
+  min-height: 100%;
+  overflow: visible;
   display: block;
 }
 
@@ -822,7 +826,7 @@ canvas {
   left: 50%;
   bottom: 12px;
   transform: translateX(-50%);
-  width: min(378px, calc(100vw - 20px));
+  width: min(calc(100dvh * 390 / 844 - 20px), calc(100vw - 20px), 380px);
   z-index: 40;
   display: flex;
   flex-direction: column;

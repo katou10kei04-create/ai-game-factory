@@ -164,8 +164,19 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
 
     await page.goto('/?game=star-forge-collect&testMode=1');
-    await expect(page.locator('canvas')).toBeVisible();
+    const canvas = page.locator('canvas');
+    await expect(canvas).toBeVisible();
     await page.waitForFunction(() => window.__GAME_STATE__?.gameId === 'star-forge-collect');
+
+    // レイアウトズレ防止チェック：キャンバス中央とHUDドック中央が一致していること
+    const canvasBox = await canvas.boundingBox();
+    const dockBox = await page.locator('.sf-hud-dock').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    expect(dockBox).not.toBeNull();
+    const canvasCenterX = canvasBox!.x + canvasBox!.width / 2;
+    const dockCenterX = dockBox!.x + dockBox!.width / 2;
+    expect(Math.abs(canvasCenterX - dockCenterX)).toBeLessThanOrEqual(4);
+    expect(dockBox!.width).toBeLessThanOrEqual(canvasBox!.width + 2);
 
     // Spaceで採掘してスキャン費用(25)以上を貯める
     for (let i = 0; i < 7; i++) {
