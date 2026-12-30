@@ -27,6 +27,13 @@ interface GameSummaryResponse {
   abandonByPhaseAndBucket: Array<{ phase: string; bucket: string; count: number }>;
 }
 
+interface InsightsResponse {
+  ok: boolean;
+  gameId: string;
+  topTags: Array<{ tag: string; picks: number; avg_decision_ms: number }>;
+  favorites: Array<{ name: string; category: string; mentions: number; last_at: string }>;
+}
+
 const pct = (v: number): string => `${Math.round(v * 100)}%`;
 
 export function renderConsole(root: HTMLElement): void {
@@ -38,6 +45,7 @@ export function renderConsole(root: HTMLElement): void {
   let selectedGameId = GAME_CATALOG[0]?.id ?? 'gravity-flip-60';
   let allGamesData: AllGamesRow[] = [];
   let selectedSummary: GameSummaryResponse | null = null;
+  let animeInsights: InsightsResponse | null = null;
   let errorMessage = '';
   let loading = true;
 
@@ -224,6 +232,59 @@ export function renderConsole(root: HTMLElement): void {
           </div>
         </section>
 
+        <section class="detail-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>💘 右左どっち：人気アニメ属性ランキング</h2>
+            </div>
+            ${
+              !animeInsights || animeInsights.topTags.length === 0
+                ? '<p class="empty-msg">まだ二択の回答データがありません。</p>'
+                : `<div class="bar-list">
+                    ${animeInsights.topTags
+                      .slice(0, 8)
+                      .map((t) => {
+                        const maxP = Math.max(1, animeInsights!.topTags[0].picks);
+                        return `
+                          <div class="bar-row">
+                            <span class="bar-label" title="${t.tag}">${t.tag.slice(0, 8)}</span>
+                            <div class="bar-track">
+                              <div class="bar-fill" style="width: ${Math.max(10, Math.round((t.picks / maxP) * 100))}%"></div>
+                            </div>
+                            <span class="bar-count">${t.picks}</span>
+                          </div>
+                        `;
+                      })
+                      .join('')}
+                  </div>`
+            }
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>✨ 収集された推し作品・キャラクター</h2>
+            </div>
+            ${
+              !animeInsights || animeInsights.favorites.length === 0
+                ? '<p class="empty-msg">まだ推し作品・キャラの投稿はありません。</p>'
+                : `<ul class="abandon-list">
+                    ${animeInsights.favorites
+                      .slice(0, 10)
+                      .map(
+                        (f) => `
+                        <li>
+                          <span class="pill">${f.category === 'character' ? 'キャラ' : 'アニメ'}</span>
+                          <span>${f.name}</span>
+                          <strong>${f.mentions}票</strong>
+                        </li>
+                      `,
+                      )
+                      .join('')}
+                  </ul>`
+            }
+          </div>
+        </section>
+
         <section class="panel">
           <div class="panel-head">
             <h2>企画メモ ＆ 次回作AIプロンプト出力</h2>
@@ -266,7 +327,13 @@ export function renderConsole(root: HTMLElement): void {
     });
 
     root.querySelector('#copy-prompt-btn')?.addEventListener('click', async () => {
-      const promptText = buildNextGamePrompt(selectedDays, mergedRows, selectedEntry, selectedSummary);
+      const promptText = buildNextGamePrompt(
+        selectedDays,
+        mergedRows,
+        selectedEntry,
+        selectedSummary,
+        animeInsights,
+      );
       const statusEl = root.querySelector('#copy-status');
       try {
         await navigator.clipboard.writeText(promptText);
@@ -295,11 +362,12 @@ export function renderConsole(root: HTMLElement): void {
     paint();
 
     try {
-      const [gamesRes, summaryRes] = await Promise.all([
+      const [gamesRes, summaryRes, insightsRes] = await Promise.all([
         fetch(`${apiBase}/games?days=${selectedDays}`),
         fetch(
           `${apiBase}/summary?gameId=${encodeURIComponent(selectedGameId)}&days=${selectedDays}`,
         ),
+        fetch(`${apiBase}/insights?gameId=anime-left-right`),
       ]);
 
       if (!gamesRes.ok) {
@@ -312,6 +380,9 @@ export function renderConsole(root: HTMLElement): void {
       allGamesData = gamesJson.games ?? [];
       selectedSummary = summaryRes.ok
         ? ((await summaryRes.json()) as GameSummaryResponse)
+        : null;
+      animeInsights = insightsRes.ok
+        ? ((await insightsRes.json()) as InsightsResponse)
         : null;
     } catch (err) {
       errorMessage = `テレメトリAPI (${apiBase}) の取得に失敗しました: ${String(err)}`;
@@ -329,12 +400,17 @@ function buildNextGamePrompt(
   rows: AllGamesRow[],
   entry: GameCatalogEntry | undefined,
   summary: GameSummaryResponse | null,
+  insights: InsightsResponse | null,
 ): string {
   return [
     `# AI Game Factory 次回作企画ブリーフ（直近${days}日間の実データ）`,
     '',
     '## 公開中ゲームのパフォーマンス',
     JSON.stringify(rows, null, 2),
+    '',
+    insights && (insights.topTags.length > 0 || insights.favorites.length > 0)
+      ? `## 右左どっち・ユーザー嗜好インサイト\n- 人気属性TOP: ${JSON.stringify(insights.topTags.slice(0, 8))}\n- 収集された推し作品・キャラ: ${JSON.stringify(insights.favorites.slice(0, 15))}`
+      : '',
     '',
     entry
       ? `## 注目タイトル (${entry.title}) の企画と仮説\n- プロンプト: ${entry.prompt}\n- 仮説: ${entry.hypothesis}`

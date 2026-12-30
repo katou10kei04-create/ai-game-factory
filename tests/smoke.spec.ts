@@ -13,6 +13,7 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     await expect(page.getByRole('heading', { name: 'DEEP CATCH' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'NEON TUNNEL 3D' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'ORBITAL ZERO' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '右？左？どっち！' })).toBeVisible();
     await expect(page.getByRole('link', { name: /Console/i })).toBeVisible();
 
     // 共通オプションモーダルの開閉・設定変更・リロード後の永続化確認
@@ -338,6 +339,46 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
       () => (window.__GAME_STATE__?.custom?.unlockedEndings as number) ?? 0,
     );
     expect(unlockedAfter).toBeGreaterThanOrEqual(1);
+    expect(errors).toEqual([]);
+  });
+
+  test('右？左？どっち！: 10問完走→推し診断表示→推し投稿→リトライが一周する', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+
+    await page.goto('/?game=anime-left-right&testMode=1');
+    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'title');
+
+    await page.locator('#alr-start-btn').click();
+    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'playing');
+
+    // 10問を左右交互に回答
+    for (let i = 0; i < 10; i++) {
+      await page.waitForFunction(
+        (expected) => window.__GAME_STATE__?.custom?.questionIndex === expected,
+        i,
+      );
+      await page.locator(i % 2 === 0 ? '#alr-left-btn' : '#alr-right-btn').click();
+    }
+
+    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'gameover');
+    await expect(page.locator('.alr-persona-title')).toBeVisible();
+
+    // 推し作品を任意入力して刻む
+    await page.locator('#alr-fav-input').fill('テスト作品');
+    await page.locator('#alr-fav-form button[type="submit"]').click();
+    await page.waitForFunction(() => window.__GAME_STATE__?.custom?.favSubmitted === true);
+
+    // リトライ
+    await page.locator('#alr-retry-btn').click();
+    await page.waitForFunction(
+      () =>
+        window.__GAME_STATE__?.phase === 'playing' &&
+        window.__GAME_STATE__?.retryCount === 1,
+    );
+
     expect(errors).toEqual([]);
   });
 });

@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import type { GuideStep } from '../core/tutorial';
+import { mountAnimeLeftRight } from '../game/AnimeLeftRight';
 import { DeepCatchScene } from '../game/DeepCatchScene';
 import { GravityFlipScene } from '../game/GravityFlipScene';
 import { mountNeonTunnel3D } from '../game/NeonTunnel3D';
@@ -149,6 +150,26 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
       { icon: '📖', text: '隠しルートを含む全5エンディングを図鑑に自動保存！' },
     ],
     mountCustom: (root) => mountOrbitalZero(root),
+  },
+  {
+    id: 'anime-left-right',
+    number: '#07',
+    title: '右？左？どっち！',
+    tagline: 'アニメ・キャラ属性の究極二択を10問即決！みんなの投票率＆推しタイプ診断（裏で嗜好・推し作品データを収集）。',
+    prompt:
+      'データを取るための「右左どっち」二択ゲーム。アニメキャラクター属性や作品ジャンルを楽しく選びながら、裏でD1に人気属性・迷い時間・推し作品/キャラ名を蓄積する。',
+    hypothesis:
+      'ゲーム形式の二択＋リアルタイム投票率＋推し診断にすることで、アンケートより圧倒的に高い完了率でユーザーのアニメ・キャラ嗜好データを収集できる。',
+    accentColor: '#ec4899',
+    tags: ['右左どっち', '推し診断', 'データ収集'],
+    createdAt: '2026-12-31',
+    status: 'live',
+    guideSteps: [
+      { icon: '👈', text: '直感で「左」か「右」をタップ（スワイプ・←→キーも可）' },
+      { icon: '📊', text: '選ぶたびにみんなのリアルタイム投票率％が表示！' },
+      { icon: '💖', text: '10問完走で推しタイプ診断＆推し作品をアーカイブに刻もう' },
+    ],
+    mountCustom: (root) => mountAnimeLeftRight(root),
   },
 ];
 

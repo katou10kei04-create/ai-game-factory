@@ -1878,3 +1878,237 @@ canvas {
   color: var(--text-muted);
   line-height: 1.55;
 }
+
+/* ==========================================================================
+   #07 ANIME OR? (Left vs Right Binary Choice & Preference Collector)
+   ========================================================================== */
+.alr-stage {
+  width: min(560px, 100vw);
+  height: 100dvh;
+  margin: 0 auto;
+  padding: 64px 16px 24px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+}
+
+.alr-stage-scroll {
+  justify-content: flex-start;
+  overflow-y: auto;
+  padding-bottom: 112px;
+}
+
+.alr-card-shell {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 24px 20px;
+  box-shadow: var(--shadow-lg);
+}
+
+.alr-center-card,
+.alr-result-card {
+  text-align: center;
+}
+
+.alr-pill {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(236, 72, 153, 0.14);
+  color: #ec4899;
+}
+
+.alr-center-card h1,
+.alr-persona-title {
+  margin: 10px 0 8px;
+  font-size: 28px;
+  font-weight: 900;
+  color: var(--text);
+}
+
+.alr-desc {
+  margin: 0 0 18px;
+  font-size: 14px;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.alr-full-btn {
+  width: 100%;
+  justify-content: center;
+  padding: 12px 18px;
+  font-size: 15px;
+}
+
+.alr-top {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+}
+
+.alr-progress-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.alr-prompt {
+  margin: 8px 0 0;
+  font-size: 22px;
+  font-weight: 900;
+  color: var(--text);
+}
+
+.alr-versus {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.alr-vs-badge {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 12px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.alr-choice {
+  position: relative;
+  padding: 20px 14px;
+  min-height: 230px;
+  border-radius: 18px;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  box-shadow: var(--shadow-md);
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.alr-left:hover {
+  border-color: #2563eb;
+  transform: translateY(-3px);
+}
+
+.alr-right:hover {
+  border-color: #ec4899;
+  transform: translateY(-3px);
+}
+
+.alr-choice.is-picked {
+  border-color: #f59e0b;
+  transform: scale(1.03);
+}
+
+.alr-side-badge {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--text-subtle);
+}
+
+.alr-icon {
+  font-size: 40px;
+}
+
+.alr-choice strong {
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1.3;
+}
+
+.alr-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.alr-pct {
+  margin-top: 6px;
+  font-size: 22px;
+  font-weight: 900;
+  color: var(--accent);
+}
+
+.alr-hint {
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+.alr-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+.alr-fav-box {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 16px;
+  text-align: left;
+}
+
+.alr-fav-head {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text);
+  margin-bottom: 10px;
+}
+
+.alr-fav-form {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.alr-fav-form input {
+  flex: 1;
+  min-width: 140px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.alr-result-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
