@@ -38,8 +38,12 @@ if (params.get('console') === '1') {
       steps: requestedGame.guideSteps,
     });
 
-    const config = createGameConfig([requestedGame.createScene()]);
-    new Phaser.Game(config);
+    if (requestedGame.mountCustom) {
+      requestedGame.mountCustom(root);
+    } else if (requestedGame.createScene) {
+      const config = createGameConfig([requestedGame.createScene()]);
+      new Phaser.Game(config);
+    }
   } else {
     renderPortal(root);
   }

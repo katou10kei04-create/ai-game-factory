@@ -2,6 +2,8 @@ import type Phaser from 'phaser';
 import type { GuideStep } from '../core/tutorial';
 import { DeepCatchScene } from '../game/DeepCatchScene';
 import { GravityFlipScene } from '../game/GravityFlipScene';
+import { mountNeonTunnel3D } from '../game/NeonTunnel3D';
+import { mountOrbitalZero } from '../game/OrbitalZero';
 import { OrbitTapScene } from '../game/OrbitTapScene';
 import { StarForgeScene } from '../game/StarForgeScene';
 
@@ -17,7 +19,10 @@ export interface GameCatalogEntry {
   createdAt: string;
   status: 'live' | 'prototype';
   guideSteps: GuideStep[];
-  createScene: () => Phaser.Scene;
+  /** Phaser 2D ゲーム用 */
+  createScene?: () => Phaser.Scene;
+  /** Three.js 3D / DOM シナリオなどカスタムエンジン用 */
+  mountCustom?: (root: HTMLElement) => void;
 }
 
 /**
@@ -104,6 +109,46 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
       { icon: '💾', text: '捕まえた生物が水槽で自動稼働＆自動保存！' },
     ],
     createScene: () => new DeepCatchScene(),
+  },
+  {
+    id: 'neon-tunnel-3d',
+    number: '#05',
+    title: 'NEON TUNNEL 3D',
+    tagline: 'Three.js WebGL による本格3Dトンネルランナー。3レーン高速飛行で赤バリアをかわし60秒ワープ完走！',
+    prompt:
+      '3Dブラウザゲーム。Three.jsでネオントンネルを3レーン高速飛行し、3D障害物を避けながら金リングを回収して60秒完走するゲーム。スマホ対応。',
+    hypothesis:
+      '2Dゲーム群の中に本格3D WebGLアクションを並べることで、初回クリック率（タイトル離脱率の低下）とリトライ率がどう変わるか検証する。',
+    accentColor: '#6366f1',
+    tags: ['Three.js 3D', '60秒ワープ', '3レーン'],
+    createdAt: '2026-12-30',
+    status: 'live',
+    guideSteps: [
+      { icon: '✈️', text: '左/右タップ（または ← / → キー）で3レーン高速移動' },
+      { icon: '💍', text: '黄金リングをくぐるとコンボ倍率でスコア爆発！' },
+      { icon: '🚀', text: '赤バリアをかわして60秒ワープ完走を目指せ！' },
+    ],
+    mountCustom: (root) => mountNeonTunnel3D(root),
+  },
+  {
+    id: 'orbital-zero-story',
+    number: '#06',
+    title: 'ORBITAL ZERO',
+    tagline: '軌道ステーション×AIルミナの選択型SFサバイバル。酸素・電力・信頼度で分岐する全5エンディングを収集。',
+    prompt:
+      '分岐＆マルチエンディングのSFシナリオゲーム。1周2分で遊べて、選択肢によって5種の結末に分岐し、エンディング図鑑が自動保存される。',
+    hypothesis:
+      'アクションや収集とは異なる「物語・分岐・マルチエンド回収」が、平均滞在時間と周回リトライ率に与える影響を測定する。',
+    accentColor: '#0ea5e9',
+    tags: ['分岐シナリオ', '5マルチエンド', '自動保存'],
+    createdAt: '2026-12-30',
+    status: 'live',
+    guideSteps: [
+      { icon: '🛰️', text: 'AIルミナとの会話から状況を読み取り、決断を選ぼう' },
+      { icon: '⚡', text: '酸素(O2)・電力(PWR)・信頼度(SYNC)で物語が大きく分岐' },
+      { icon: '📖', text: '隠しルートを含む全5エンディングを図鑑に自動保存！' },
+    ],
+    mountCustom: (root) => mountOrbitalZero(root),
   },
 ];
 

@@ -11,6 +11,8 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     await expect(page.getByRole('heading', { name: 'ORBIT TAP' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'STAR FORGE' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'DEEP CATCH' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'NEON TUNNEL 3D' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'ORBITAL ZERO' })).toBeVisible();
     await expect(page.getByRole('link', { name: /Console/i })).toBeVisible();
 
     // 共通オプションモーダルの開閉・設定変更・リロード後の永続化確認
@@ -266,6 +268,76 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
 
     expect(restored.catches).toBeGreaterThanOrEqual(1);
     expect(restored.discovered).toBeGreaterThanOrEqual(1);
+    expect(errors).toEqual([]);
+  });
+
+  test('NEON TUNNEL 3D: Three.js 3D起動→レーン移動→クリア→リトライが一周する', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+
+    await page.goto('/?game=neon-tunnel-3d&testMode=1');
+    await expect(page.locator('#nt3d-canvas-host canvas')).toBeVisible();
+    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'title');
+
+    await page.locator('#nt3d-start-btn').click();
+    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'playing');
+
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction(() => window.__GAME_STATE__?.custom?.lane === 0);
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => window.__GAME_STATE__?.custom?.lane === 1);
+
+    await page.waitForFunction(
+      () =>
+        window.__GAME_STATE__?.phase === 'gameover' &&
+        window.__GAME_STATE__?.custom?.cleared === true,
+      { timeout: 10_000 },
+    );
+
+    await page.locator('#nt3d-retry-btn').click();
+    await page.waitForFunction(
+      () =>
+        window.__GAME_STATE__?.phase === 'playing' &&
+        window.__GAME_STATE__?.retryCount === 1,
+    );
+
+    expect(errors).toEqual([]);
+  });
+
+  test('ORBITAL ZERO: 選択分岐→エンディング到達→リロード後の図鑑保存復元が動作する', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+
+    await page.goto('/?game=orbital-zero-story&testMode=1');
+    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'title');
+
+    await page.locator('#oz-start-btn').click();
+    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'playing');
+
+    // エンディング到達まで選択肢をクリック
+    for (let step = 0; step < 6; step++) {
+      const phase = await page.evaluate(() => window.__GAME_STATE__?.phase);
+      if (phase === 'gameover') break;
+      await page.locator('.oz-choice-btn').first().click();
+    }
+
+    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'gameover');
+    const unlockedBefore = await page.evaluate(
+      () => (window.__GAME_STATE__?.custom?.unlockedEndings as number) ?? 0,
+    );
+    expect(unlockedBefore).toBeGreaterThanOrEqual(1);
+
+    // リロードしてもエンディング図鑑が保存されていることを確認
+    await page.reload();
+    await page.waitForFunction(() => window.__GAME_STATE__?.gameId === 'orbital-zero-story');
+    const unlockedAfter = await page.evaluate(
+      () => (window.__GAME_STATE__?.custom?.unlockedEndings as number) ?? 0,
+    );
+    expect(unlockedAfter).toBeGreaterThanOrEqual(1);
     expect(errors).toEqual([]);
   });
 });

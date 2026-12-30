@@ -1524,3 +1524,357 @@ canvas {
   25% { transform: translate(-4px, 3px); }
   75% { transform: translate(4px, -3px); }
 }
+
+/* ==========================================================================
+   #05 NEON TUNNEL 3D (Three.js WebGL Stage)
+   ========================================================================== */
+.nt3d-stage {
+  position: relative;
+  width: 100vw;
+  height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.nt3d-canvas-host {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nt3d-hud {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(calc(100dvh * 390 / 844 - 28px), calc(100vw - 28px), 368px);
+  z-index: 30;
+  pointer-events: none;
+}
+
+.nt3d-bar {
+  width: 100%;
+  height: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+
+.nt3d-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #38bdf8, #818cf8, #f472b6);
+}
+
+.nt3d-hud-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #f8fafc;
+  font-size: 16px;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+
+.nt3d-hud-row span {
+  font-size: 13px;
+  font-weight: 800;
+  color: #fbbf24;
+}
+
+.nt3d-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(6, 10, 24, 0.45);
+}
+
+.nt3d-hidden {
+  display: none;
+}
+
+.nt3d-card {
+  width: min(330px, calc(100vw - 40px));
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(99, 102, 241, 0.65);
+  border-radius: 18px;
+  padding: 22px 20px;
+  text-align: center;
+  color: #f8fafc;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(10px);
+}
+
+.nt3d-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #818cf8;
+}
+
+.nt3d-card h2 {
+  margin: 6px 0 10px;
+  font-size: 26px;
+  font-weight: 900;
+}
+
+.nt3d-card p {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: #cbd5e1;
+  line-height: 1.55;
+}
+
+.nt3d-start-btn {
+  width: 100%;
+  justify-content: center;
+  padding: 11px 16px;
+}
+
+/* ==========================================================================
+   #06 ORBITAL ZERO (Interactive Sci-Fi Scenario)
+   ========================================================================== */
+.oz-stage {
+  position: relative;
+  width: min(calc(100dvh * 390 / 844), 100vw, 440px);
+  height: 100dvh;
+  margin: 0 auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: #070d1c;
+  box-shadow: var(--shadow-lg);
+}
+
+.oz-bg {
+  position: absolute;
+  inset: 0;
+  background-color: #070d1c;
+  background-size: cover;
+  background-position: center;
+}
+
+.oz-status-bar {
+  position: relative;
+  z-index: 10;
+  margin: 56px 12px auto;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(9, 15, 32, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #e2e8f0;
+  font-size: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  backdrop-filter: blur(8px);
+}
+
+.oz-mini-gal {
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.85);
+  color: #fbbf24;
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.oz-title-box,
+.oz-ending-card {
+  position: relative;
+  z-index: 10;
+  margin: auto 16px;
+  padding: 24px 20px;
+  border-radius: 18px;
+  background: rgba(10, 17, 36, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #f8fafc;
+  text-align: center;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+}
+
+.oz-ending-card {
+  border-color: var(--end-color, #38bdf8);
+  margin-bottom: 108px;
+}
+
+.oz-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #38bdf8;
+}
+
+.oz-title-box h1,
+.oz-ending-card h2 {
+  margin: 8px 0 10px;
+  font-size: 28px;
+  font-weight: 900;
+}
+
+.oz-title-box p,
+.oz-epilogue {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: #cbd5e1;
+  line-height: 1.65;
+}
+
+.oz-title-meta,
+.oz-end-stats {
+  font-size: 13px;
+  color: #fbbf24;
+  margin-bottom: 16px;
+}
+
+.oz-end-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid var(--end-color, #38bdf8);
+  color: var(--end-color, #38bdf8);
+}
+
+.oz-title-btns {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.oz-main-btn {
+  flex: 1;
+  justify-content: center;
+}
+
+.oz-novel-dock {
+  position: relative;
+  z-index: 10;
+  padding: 14px 14px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.oz-chapter {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #7dd3fc;
+}
+
+.oz-dialogue {
+  background: rgba(10, 17, 36, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 14px;
+  padding: 14px;
+  min-height: 116px;
+  backdrop-filter: blur(8px);
+}
+
+.oz-speaker {
+  font-size: 12px;
+  font-weight: 900;
+  margin-bottom: 6px;
+}
+
+.oz-speaker-ai {
+  color: #38bdf8;
+}
+
+.oz-speaker-system {
+  color: #fbbf24;
+}
+
+.oz-speaker-narration {
+  color: #94a3b8;
+}
+
+.oz-text {
+  margin: 0;
+  font-size: 14px;
+  color: #f8fafc;
+  line-height: 1.65;
+}
+
+.oz-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.oz-choice-btn {
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.15s ease, transform 0.1s ease;
+}
+
+.oz-choice-btn:hover {
+  border-color: #38bdf8;
+  transform: translateY(-1px);
+}
+
+.oz-choice-label {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.oz-choice-hint {
+  font-size: 11px;
+  color: #7dd3fc;
+}
+
+.oz-end-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.oz-end-item {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}
+
+.oz-end-item.is-locked {
+  opacity: 0.55;
+}
+
+.oz-end-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.oz-end-item p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
