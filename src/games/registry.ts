@@ -1,6 +1,6 @@
 import type Phaser from 'phaser';
 import type { GuideStep } from '../core/tutorial';
-import { mountAnimeLeftRight } from '../game/AnimeLeftRight';
+import { mountBlindLeftRight } from '../game/BlindLeftRight';
 import { DeepCatchScene } from '../game/DeepCatchScene';
 import { GravityFlipScene } from '../game/GravityFlipScene';
 import { mountNeonTunnel3D } from '../game/NeonTunnel3D';
@@ -152,24 +152,24 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
     mountCustom: (root) => mountOrbitalZero(root),
   },
   {
-    id: 'anime-left-right',
+    id: 'blind-left-right',
     number: '#07',
-    title: '右？左？どっち！',
-    tagline: 'アニメ・キャラ属性の究極二択を10問即決！みんなの投票率＆推しタイプ診断（裏で嗜好・推し作品データを収集）。',
+    title: '右左どっち？日常ショート',
+    tagline: '目隠しで選ぶ側・中身丸見えで予想する側・罠を仕掛ける側の三者で成り立つ縦動画風「右左どっち」！',
     prompt:
-      'データを取るための「右左どっち」二択ゲーム。アニメキャラクター属性や作品ジャンルを楽しく選びながら、裏でD1に人気属性・迷い時間・推し作品/キャラ名を蓄積する。',
+      '縦ショート動画の「右左どっち？」を逆手に取った、選ぶ側（目隠し）・予想する側（視聴者）・仕掛ける側（出題者）の三者構造の日常系ゲーム。',
     hypothesis:
-      'ゲーム形式の二択＋リアルタイム投票率＋推し診断にすることで、アンケートより圧倒的に高い完了率でユーザーのアニメ・キャラ嗜好データを収集できる。',
+      '目隠しのびっくり感（一斉オープン）と、中身が見えている視聴者予想・自分で罠を仕込むUGCの三者循環が強い中毒性とシェアを生む。',
     accentColor: '#ec4899',
-    tags: ['右左どっち', '推し診断', 'データ収集'],
+    tags: ['三者構造', '日常ショート', 'UGC投稿'],
     createdAt: '2026-12-31',
-    status: 'live',
+    status: 'prototype',
     guideSteps: [
-      { icon: '👈', text: '直感で「左」か「右」をタップ（スワイプ・←→キーも可）' },
-      { icon: '📊', text: '選ぶたびにみんなのリアルタイム投票率％が表示！' },
-      { icon: '💖', text: '10問完走で推しタイプ診断＆推し作品をアーカイブに刻もう' },
+      { icon: '🙈', text: '【選ぶ側】中身が見えない左右を5連続選択→最後に一斉オープン！' },
+      { icon: '👀', text: '【予想する側】中身丸見えで挑戦者がどっちを選ぶか予想！' },
+      { icon: '😈', text: '【仕掛ける側】日常の天国vsカオス罠を作って投稿！' },
     ],
-    mountCustom: (root) => mountAnimeLeftRight(root),
+    mountCustom: (root) => mountBlindLeftRight(root),
   },
 ];
 

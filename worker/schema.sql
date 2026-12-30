@@ -60,3 +60,24 @@ CREATE TABLE IF NOT EXISTS favorite_entries (
 
 CREATE INDEX IF NOT EXISTS idx_favorite_entries_game
   ON favorite_entries (game_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS blind_courses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  creator_name TEXT NOT NULL,
+  rounds_json TEXT NOT NULL,
+  play_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS blind_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  course_key TEXT NOT NULL,
+  player_name TEXT NOT NULL,
+  picks_json TEXT NOT NULL,
+  chaos_score INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_blind_runs_course
+  ON blind_runs (course_key, created_at DESC);

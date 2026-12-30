@@ -13,7 +13,7 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     await expect(page.getByRole('heading', { name: 'DEEP CATCH' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'NEON TUNNEL 3D' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'ORBITAL ZERO' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '右？左？どっち！' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '右左どっち？日常ショート' })).toBeVisible();
     await expect(page.getByRole('link', { name: /Console/i })).toBeVisible();
 
     // 共通オプションモーダルの開閉・設定変更・リロード後の永続化確認
@@ -342,41 +342,35 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     expect(errors).toEqual([]);
   });
 
-  test('右？左？どっち！: 10問完走→推し診断表示→推し投稿→リトライが一周する', async ({
+  test('右左どっち？日常ショート: 選ぶ側(目隠し)→予想する側(視聴者)→仕掛ける側(作成)の3役が動作する', async ({
     page,
   }) => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
 
-    await page.goto('/?game=anime-left-right&testMode=1');
-    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'title');
+    await page.goto('/?game=blind-left-right&testMode=1');
+    await page.waitForFunction(() => window.__GAME_STATE__?.gameId === 'blind-left-right');
 
-    await page.locator('#alr-start-btn').click();
-    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'playing');
-
-    // 10問を左右交互に回答
-    for (let i = 0; i < 10; i++) {
-      await page.waitForFunction(
-        (expected) => window.__GAME_STATE__?.custom?.questionIndex === expected,
-        i,
-      );
-      await page.locator(i % 2 === 0 ? '#alr-left-btn' : '#alr-right-btn').click();
+    // 1. 選ぶ側（目隠し5連続選択 → 一斉オープン）
+    for (let i = 0; i < 5; i++) {
+      await page.locator(i % 2 === 0 ? '#blr-pick-left' : '#blr-pick-right').click();
     }
+    await page.waitForFunction(() => window.__GAME_STATE__?.custom?.chooseFinished === true);
+    await expect(page.locator('.blr-reveal-list li')).toHaveCount(5);
 
-    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'gameover');
-    await expect(page.locator('.alr-persona-title')).toBeVisible();
+    // 2. 予想する側（中身丸見えで5問予想）
+    await page.locator('#blr-tab-predict').click();
+    await page.waitForFunction(() => window.__GAME_STATE__?.custom?.role === 'predict');
+    for (let i = 0; i < 5; i++) {
+      await page.locator(i % 2 === 0 ? '#blr-pred-left' : '#blr-pred-right').click();
+    }
+    await page.waitForFunction(() => window.__GAME_STATE__?.custom?.predictFinished === true);
 
-    // 推し作品を任意入力して刻む
-    await page.locator('#alr-fav-input').fill('テスト作品');
-    await page.locator('#alr-fav-form button[type="submit"]').click();
-    await page.waitForFunction(() => window.__GAME_STATE__?.custom?.favSubmitted === true);
-
-    // リトライ
-    await page.locator('#alr-retry-btn').click();
+    // 3. 仕掛ける側（オリジナルコース作成）
+    await page.locator('#blr-tab-create').click();
+    await page.locator('#blr-c-submit').click();
     await page.waitForFunction(
-      () =>
-        window.__GAME_STATE__?.phase === 'playing' &&
-        window.__GAME_STATE__?.retryCount === 1,
+      () => ((window.__GAME_STATE__?.custom?.courseCount as number) ?? 0) >= 3,
     );
 
     expect(errors).toEqual([]);
