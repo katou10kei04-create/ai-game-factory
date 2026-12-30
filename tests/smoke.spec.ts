@@ -13,6 +13,19 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     await expect(page.getByRole('heading', { name: 'DEEP CATCH' })).toBeVisible();
     await expect(page.getByRole('link', { name: /Console/i })).toBeVisible();
 
+    // 共通オプションモーダルの開閉・設定変更・リロード後の永続化確認
+    await page.locator('#portal-options-btn').click();
+    await expect(page.locator('#agf-options-modal')).toBeVisible();
+    await page.locator('#opt-motion-toggle').check();
+    await page.locator('#opt-close-btn').click();
+    await expect(page.locator('#agf-options-modal')).toHaveCount(0);
+
+    await page.reload();
+    await page.locator('#portal-options-btn').click();
+    await expect(page.locator('#opt-motion-toggle')).toBeChecked();
+    await page.locator('#opt-reset-btn').click();
+    await page.locator('#opt-close-btn').click();
+
     await page.goto('/?console=1');
     await expect(page.getByRole('heading', { name: 'OPERATOR CONSOLE' })).toBeVisible();
     await expect(page.getByRole('button', { name: /次回作企画用データをコピー/ })).toBeVisible();

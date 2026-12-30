@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { getOptions } from './options';
 
 /**
  * 外部画像アセットなしでリッチな手触りを出す共通演出ユーティリティ。
@@ -42,6 +43,9 @@ export function spawnBurst(
   speedRange: [number, number] = [90, 260],
 ): void {
   ensureCommonTextures(scene);
+  const actualCount = getOptions().reducedMotion
+    ? Math.max(3, Math.round(count * 0.35))
+    : count;
   const emitter = scene.add.particles(x, y, 'fx-diamond', {
     speed: { min: speedRange[0], max: speedRange[1] },
     angle: { min: 0, max: 360 },
@@ -53,7 +57,7 @@ export function spawnBurst(
     emitting: false,
   });
   emitter.setDepth(15);
-  emitter.explode(count);
+  emitter.explode(actualCount);
   scene.time.delayedCall(520, () => emitter.destroy());
 }
 

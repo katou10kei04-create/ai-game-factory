@@ -1,3 +1,4 @@
+import { openOptionsModal } from '../core/optionsUi';
 import { GAME_CATALOG } from '../games/registry';
 
 export function renderPortal(root: HTMLElement): void {
@@ -31,7 +32,10 @@ export function renderPortal(root: HTMLElement): void {
           <div class="brand-kicker">AUTONOMOUS GAME LAB</div>
           <h1 class="brand-title">AI GAME FACTORY</h1>
         </div>
-        <a class="console-link" href="?console=1">⚙ Console</a>
+        <div class="portal-header-actions">
+          <button type="button" class="console-link" id="portal-options-btn">⚙ Settings</button>
+          <a class="console-link" href="?console=1">📊 Console</a>
+        </div>
       </header>
 
       <p class="portal-lead">
@@ -43,4 +47,8 @@ export function renderPortal(root: HTMLElement): void {
       </section>
     </div>
   `;
+
+  root.querySelector('#portal-options-btn')?.addEventListener('click', () => {
+    openOptionsModal();
+  });
 }

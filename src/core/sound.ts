@@ -1,13 +1,14 @@
+import { getOptions, updateOptions } from './options';
+
 /**
  * Web Audio API を使った外部アセット不要のプロシージャルSEエンジン。
- * 2本目以降のゲームでもそのまま使い回せる共通基盤。
+ * 共通オプション基盤（muted / volume）と自動連動する。
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
-  private muted = false;
 
   unlock(): void {
-    if (this.muted) return;
+    if (getOptions().muted) return;
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext })
@@ -23,16 +24,17 @@ export class SoundEngine {
   }
 
   isMuted(): boolean {
-    return this.muted;
+    return getOptions().muted;
   }
 
   toggleMute(): boolean {
-    this.muted = !this.muted;
-    return this.muted;
+    const next = updateOptions({ muted: !getOptions().muted });
+    return next.muted;
   }
 
   private getContext(): AudioContext | null {
-    if (this.muted) return null;
+    const opts = getOptions();
+    if (opts.muted || opts.volume <= 0) return null;
     if (!this.ctx) {
       this.unlock();
     }
@@ -183,8 +185,11 @@ export class SoundEngine {
       startTime + duration,
     );
 
+    const masterVol = getOptions().volume;
+    const scaledVol = Math.max(0.0001, volume * masterVol);
+
     gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.linearRampToValueAtTime(volume, startTime + 0.008);
+    gain.gain.linearRampToValueAtTime(scaledVol, startTime + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
     osc.connect(gain);
@@ -216,8 +221,11 @@ export class SoundEngine {
     filter.frequency.setValueAtTime(900, startTime);
     filter.frequency.exponentialRampToValueAtTime(140, startTime + duration);
 
+    const masterVol = getOptions().volume;
+    const scaledVol = Math.max(0.001, volume * masterVol);
+
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(volume, startTime);
+    gain.gain.setValueAtTime(scaledVol, startTime);
     gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
 
     source.connect(filter);

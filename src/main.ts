@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import './style.css';
 import { createGameConfig } from './core/config';
+import { mountFloatingOptionsButton } from './core/optionsUi';
 import { renderConsole } from './console/renderConsole';
 import { findGameById } from './games/registry';
 import { renderPortal } from './portal/renderPortal';
@@ -27,6 +28,7 @@ if (params.get('console') === '1') {
     backLink.textContent = '← Games';
     backLink.addEventListener('pointerdown', (e) => e.stopPropagation());
     document.body.appendChild(backLink);
+    mountFloatingOptionsButton();
 
     const config = createGameConfig([requestedGame.createScene()]);
     new Phaser.Game(config);

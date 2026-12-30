@@ -1,3 +1,4 @@
+import { getOptions } from './options';
 import type { SoundEngine } from './sound';
 
 export type GachaRarity = 'COMMON' | 'RARE' | 'EPIC' | 'LEGEND';
@@ -94,9 +95,11 @@ export function playGachaReveal(opts: GachaRevealOptions): void {
   overlay.style.setProperty('--gacha-color', RARITY_GLOW[opts.rarity]);
   overlay.addEventListener('pointerdown', (e) => e.stopPropagation());
 
+  const instantMode = Boolean(opts.instant || getOptions().reducedMotion);
+
   // EPIC / LEGEND のときは45%の確率で「青→昇格フラッシュ」の脳汁演出を発動
   const shouldFakeout =
-    !opts.instant &&
+    !instantMode &&
     (opts.rarity === 'EPIC' || opts.rarity === 'LEGEND') &&
     Math.random() < 0.55;
 
@@ -149,7 +152,7 @@ export function playGachaReveal(opts: GachaRevealOptions): void {
 
   document.body.appendChild(overlay);
 
-  if (opts.instant) {
+  if (instantMode) {
     renderCard();
     return;
   }
