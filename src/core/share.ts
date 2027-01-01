@@ -6,6 +6,8 @@ export interface ShareOverlayOptions {
   score: number;
   cleared: boolean;
   extraText?: string;
+  /** 指定時はデフォルト文面の代わりにこのテキストをSNSシェア・コピーに使用 */
+  customShareText?: string;
   onShareClick?: (channel: 'native' | 'copy' | 'x') => void;
 }
 
@@ -18,6 +20,9 @@ function buildShareUrl(gameId: string): string {
 }
 
 function buildShareText(opts: ShareOverlayOptions): string {
+  if (opts.customShareText) {
+    return opts.customShareText;
+  }
   const status = opts.cleared ? '60秒クリア達成！' : 'プレイしました！';
   const extra = opts.extraText ? ` (${opts.extraText})` : '';
   return `【${opts.gameTitle}】${status} SCORE: ${opts.score}${extra} #AIGameFactory`;

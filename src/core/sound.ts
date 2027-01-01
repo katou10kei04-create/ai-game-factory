@@ -239,6 +239,92 @@ export class SoundEngine {
     this.tone(ctx, 145, 130, 0.18, 'sawtooth', 0.16, now + 0.14);
   }
 
+  /** リズムビート用キックドラム（BPM同期） */
+  playBeatKick(fever = false): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, fever ? 170 : 145, 42, 0.11, 'sine', fever ? 0.2 : 0.15, now);
+    this.tone(ctx, 95, 36, 0.08, 'triangle', fever ? 0.12 : 0.08, now);
+  }
+
+  /** リズムビート用スネア */
+  playBeatSnare(fever = false): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, 0.085, fever ? 0.14 : 0.1, now);
+    this.tone(ctx, 240, 140, 0.07, 'triangle', fever ? 0.1 : 0.07, now);
+  }
+
+  /** リズムビート用ハイハット */
+  playBeatHiHat(accent = false): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, accent ? 0.045 : 0.025, accent ? 0.07 : 0.045, now);
+    this.tone(ctx, accent ? 5400 : 4200, 3200, 0.025, 'square', 0.02, now);
+  }
+
+  /** オフィス備品スマッシュ破壊SE（コンボ・Tier・PERFECT・FEVER連動） */
+  playOfficeSmash(
+    tier: number,
+    combo: number,
+    perfect: boolean,
+    fever: boolean,
+  ): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const scale = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0];
+    const baseFreq = scale[Math.min(combo, scale.length - 1)] * (1 + tier * 0.06);
+
+    // 豪快な破砕ノイズ＋低音パンチ
+    this.noiseBurst(ctx, perfect ? 0.13 : 0.085, perfect ? 0.2 : 0.13, now);
+    this.tone(ctx, 180 + tier * 20, 55, 0.12, 'sawtooth', perfect ? 0.16 : 0.11, now);
+
+    // 上昇音階シンセヒット
+    this.tone(ctx, baseFreq, baseFreq * 1.18, perfect ? 0.14 : 0.09, 'triangle', perfect ? 0.17 : 0.12, now);
+    if (perfect) {
+      this.tone(ctx, baseFreq * 1.5, baseFreq * 2.0, 0.16, 'sine', 0.13, now + 0.025);
+    }
+    if (fever) {
+      this.tone(ctx, baseFreq * 2.0, baseFreq * 2.5, 0.18, 'square', 0.09, now + 0.04);
+    }
+  }
+
+  /** キチゲ解放フィーバー突入ファンファーレ */
+  playFeverTrigger(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [392.0, 523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((f, i) => {
+      this.tone(ctx, f, f * 1.06, 0.22, 'sawtooth', 0.14, now + i * 0.045);
+    });
+    this.noiseBurst(ctx, 0.22, 0.18, now + 0.15);
+  }
+
+  /** 軽いミスブザー（リズム復帰を妨げない短音） */
+  playRhythmMiss(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 155, 110, 0.09, 'sawtooth', 0.11, now);
+  }
+
+  /** 30秒完走フィニッシュ・特大達成ファンファーレ */
+  playFinishFanfare(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const chord = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    chord.forEach((f, i) => {
+      this.tone(ctx, f, f * 1.02, 0.38, 'triangle', 0.15, now + i * 0.06);
+    });
+    this.noiseBurst(ctx, 0.24, 0.16, now + 0.28);
+  }
+
   private tone(
     ctx: AudioContext,
     startFreq: number,

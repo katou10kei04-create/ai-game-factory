@@ -5,6 +5,7 @@ import { DeepCatchScene } from '../game/DeepCatchScene';
 import { GravityFlipScene } from '../game/GravityFlipScene';
 import { mountNeonTunnel3D } from '../game/NeonTunnel3D';
 import { mountOrbitalZero } from '../game/OrbitalZero';
+import { OfficeSmashBeatScene } from '../game/OfficeSmashBeatScene';
 import { OrbitTapScene } from '../game/OrbitTapScene';
 import { StarForgeScene } from '../game/StarForgeScene';
 
@@ -170,6 +171,26 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
       { icon: '😈', text: '【仕掛ける側】日常の天国vsカオス罠を作って投稿！' },
     ],
     mountCustom: (root) => mountBlindLeftRight(root),
+  },
+  {
+    id: 'office-smash-beat',
+    number: '#08',
+    title: 'OFFICE SMASH BEAT',
+    tagline: 'BPM124のビートに合わせてオフィス備品＆ストレスを親指1本で粉砕！30秒で会社を壊滅させろ。',
+    prompt:
+      'スマホ片手でできる×ネタ・パーティ／SNSシェア特化×キチゲ解放したい社会人がリズムよくオフィスを壊滅させる30秒ゲーム。',
+    hypothesis:
+      '30秒完結の超短尺リズム破壊＋破壊総額・壊滅率・ネタ称号のSNSシェア設計により、タイトル離脱率の低下・高リトライ率・高いシェア率を生むか検証する。',
+    accentColor: '#f43f5e',
+    tags: ['30秒リズム', '親指1本', 'キチゲ解放', 'SNSシェア特化'],
+    createdAt: '2027-01-02',
+    status: 'live',
+    guideSteps: [
+      { icon: '🥁', text: 'ビートに合わせて画面タップ / Space でオフィス備品を粉砕！' },
+      { icon: '🔥', text: '連続ヒットで対象が高額化！キチゲ100%でちゃぶ台大爆発フィーバー！' },
+      { icon: '💥', text: '30秒で稼いだ破壊総額＆ネタ称号をSNSでシェア＆ランキング登録！' },
+    ],
+    createScene: () => new OfficeSmashBeatScene(),
   },
 ];
 

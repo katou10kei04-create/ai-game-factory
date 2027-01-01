@@ -199,7 +199,9 @@ async function handlePostRun(request: Request, env: Env): Promise<Response> {
 
 async function handlePostEvent(request: Request, env: Env): Promise<Response> {
   try {
-    const body = (await request.json()) as EventBody;
+    // text/plain;charset=UTF-8（CORSプリフライト回避）と application/json の両方を安全に受理
+    const raw = await request.text();
+    const body = JSON.parse(raw) as EventBody;
     if (!body.event || !body.gameId || !body.sessionId) {
       return Response.json(
         { ok: false, error: 'Missing required fields: event, gameId, sessionId' },

@@ -14,6 +14,7 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     await expect(page.getByRole('heading', { name: 'NEON TUNNEL 3D' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'ORBITAL ZERO' })).toBeVisible();
     await expect(page.getByRole('heading', { name: '右左どっち？日常ショート' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'OFFICE SMASH BEAT' })).toBeVisible();
     await expect(page.getByRole('link', { name: /Console/i })).toBeVisible();
 
     // 共通オプションモーダルの開閉・設定変更・リロード後の永続化確認
@@ -372,6 +373,85 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     await page.waitForFunction(
       () => ((window.__GAME_STATE__?.custom?.courseCount as number) ?? 0) >= 3,
     );
+
+    expect(errors).toEqual([]);
+  });
+
+  test('OFFICE SMASH BEAT: 起動→リズム粉砕→30秒(短縮)完走→シェア表示＆保存復元→リトライが動作する', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        errors.push(`console.error: ${msg.text()}`);
+      }
+    });
+
+    await page.goto('/?game=office-smash-beat&testMode=1');
+
+    const canvas = page.locator('canvas');
+    await expect(canvas).toBeVisible();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    const centerX = box!.x + box!.width / 2;
+    const centerY = box!.y + box!.height / 2;
+
+    await page.waitForFunction(
+      () =>
+        window.__GAME_STATE__?.gameId === 'office-smash-beat' &&
+        window.__GAME_STATE__?.phase === 'title',
+    );
+
+    // スタート
+    await page.mouse.click(centerX, centerY);
+    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'playing');
+
+    // 最初のノートがジャッジ付近に来るのを待って粉砕
+    await page.waitForFunction(
+      () => Math.abs((window.__GAME_STATE__?.custom?.nearestNoteDeltaMs as number) ?? 9999) <= 180,
+      { timeout: 5_000 },
+    );
+    await page.mouse.click(centerX, centerY);
+    await page.waitForFunction(() => (window.__GAME_STATE__?.score ?? 0) > 0, {
+      timeout: 3_000,
+    });
+
+    // 2.5秒短縮クリアを待機
+    await page.waitForFunction(
+      () =>
+        window.__GAME_STATE__?.phase === 'gameover' &&
+        window.__GAME_STATE__?.custom?.cleared === true,
+      { timeout: 8_000 },
+    );
+
+    await expect(page.locator('#agf-share-overlay')).toBeVisible();
+
+    // リトライ確認
+    await page.mouse.click(centerX, centerY);
+    await page.waitForFunction(
+      () =>
+        window.__GAME_STATE__?.phase === 'playing' &&
+        window.__GAME_STATE__?.retryCount === 1,
+    );
+
+    const eventNames = await page.evaluate(() =>
+      (window.__GAME_EVENTS__ ?? []).map((e) => e.event),
+    );
+    expect(eventNames).toContain('page_open');
+    expect(eventNames).toContain('game_start');
+    expect(eventNames).toContain('game_over');
+    expect(eventNames).toContain('retry');
+
+    // リロードしても自己ベスト破壊額が保存復元されていることを確認
+    await page.reload();
+    await page.waitForFunction(
+      () => window.__GAME_STATE__?.gameId === 'office-smash-beat',
+    );
+    const savedBest = await page.evaluate(
+      () => (window.__GAME_STATE__?.custom?.bestYen as number) ?? 0,
+    );
+    expect(savedBest).toBeGreaterThan(0);
 
     expect(errors).toEqual([]);
   });

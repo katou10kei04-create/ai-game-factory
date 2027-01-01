@@ -110,20 +110,28 @@ export class TelemetryClient {
 
     const body = JSON.stringify(record);
     try {
-      // pagehide等の離脱時はCORS単純リクエスト(text/plain)のsendBeaconで確実に送信
-      if (event === 'session_abandon' && navigator.sendBeacon) {
-        const blob = new Blob([body], { type: 'text/plain;charset=UTF-8' });
-        if (navigator.sendBeacon(targetUrl, blob)) {
-          return;
-        }
+      // 別オリジン（GitHub Pages → Cloudflare Worker）で sendBeacon + application/json は
+      // credentials: 'include' と CORS プリフライトを発生させ、Access-Control-Allow-Origin: *
+      // に対してブラウザ側でサイレントブロックされる。
+      // fetch + mode: 'cors' + credentials: 'omit' + keepalive: true + text/plain（CORSセーフリスト）
+      // を使うことで、プリフライト不要かつページ遷移・離脱時も確実に送信する。
+      if (typeof fetch === 'function') {
+        void fetch(targetUrl, {
+          method: 'POST',
+          mode: 'cors',
+          credentials: 'omit',
+          keepalive: true,
+          headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+          body,
+        }).catch(() => {
+          // テレメトリ送信失敗でゲームプレイを止めない
+        });
+        return;
       }
-      // 通常イベントはCORS対応のfetch(keepalive)で確実に送信
-      void fetch(targetUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body,
-        keepalive: true,
-      }).catch(() => {});
+      if (navigator.sendBeacon) {
+        const blob = new Blob([body], { type: 'text/plain;charset=UTF-8' });
+        navigator.sendBeacon(targetUrl, blob);
+      }
     } catch {
       // テレメトリ送信失敗でゲームプレイを止めない
     }
