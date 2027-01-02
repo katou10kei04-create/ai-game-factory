@@ -16,6 +16,18 @@ export function getTelemetryApiBase(): string {
   return DEFAULT_TELEMETRY_BASE;
 }
 
+function getEventsEndpoint(): string | null {
+  if (ENDPOINT) return ENDPOINT;
+  if (
+    typeof window !== 'undefined' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
+  ) {
+    return `${DEFAULT_TELEMETRY_BASE}/events`;
+  }
+  return null;
+}
+
 function createSessionId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
     return crypto.randomUUID();
@@ -91,23 +103,27 @@ export class TelemetryClient {
     recordDebugEvent(record);
 
     // 自動テスト（?testMode=1）では本番D1にテストデータを混ぜない
-    if (!ENDPOINT || isTestMode()) {
+    const targetUrl = getEventsEndpoint();
+    if (!targetUrl || isTestMode()) {
       return;
     }
 
     const body = JSON.stringify(record);
     try {
-      if (navigator.sendBeacon) {
-        const blob = new Blob([body], { type: 'application/json' });
-        navigator.sendBeacon(ENDPOINT, blob);
-        return;
+      // pagehide等の離脱時はCORS単純リクエスト(text/plain)のsendBeaconで確実に送信
+      if (event === 'session_abandon' && navigator.sendBeacon) {
+        const blob = new Blob([body], { type: 'text/plain;charset=UTF-8' });
+        if (navigator.sendBeacon(targetUrl, blob)) {
+          return;
+        }
       }
-      void fetch(ENDPOINT, {
+      // 通常イベントはCORS対応のfetch(keepalive)で確実に送信
+      void fetch(targetUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body,
         keepalive: true,
-      });
+      }).catch(() => {});
     } catch {
       // テレメトリ送信失敗でゲームプレイを止めない
     }
