@@ -466,6 +466,8 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     const endState = await page.evaluate(() => window.__GAME_STATE__?.custom ?? {});
     expect(typeof endState.endingId).toBe('string');
     expect(typeof endState.endingTitle).toBe('string');
+    expect((endState.colleaguesLaunched as number) ?? 0).toBeGreaterThanOrEqual(1);
+    expect(String(endState.lastTelopText ?? '').length).toBeGreaterThan(0);
     expect((endState.unlockedEndingsCount as number) ?? 0).toBeGreaterThanOrEqual(1);
     await expect(page.locator('#osb3d-ending-pill')).toBeVisible();
     await expect(page.locator('#osb3d-result-dex')).toContainText('ED図鑑：1 / 5');

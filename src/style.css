@@ -3465,6 +3465,69 @@ canvas {
   z-index: 16;
 }
 
+.osb3d-telop {
+  position: fixed;
+  bottom: 66px;
+  left: 50%;
+  transform: translateX(-50%) rotate(-1deg);
+  width: max-content;
+  max-width: min(374px, calc(100vw - 18px));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 10px;
+  border: 2.5px solid #ffffff;
+  box-shadow:
+    0 0 0 3px #0f172a,
+    0 10px 26px rgba(0, 0, 0, 0.72);
+  pointer-events: none;
+  z-index: 26;
+  box-sizing: border-box;
+}
+
+.osb3d-telop-gold {
+  background: linear-gradient(135deg, #f59e0b 0%, #facc15 55%, #f97316 100%);
+}
+
+.osb3d-telop-crimson {
+  background: linear-gradient(135deg, #be123c 0%, #ef4444 60%, #f97316 100%);
+}
+
+.osb3d-telop-cyan {
+  background: linear-gradient(135deg, #0369a1 0%, #0ea5e9 55%, #6366f1 100%);
+}
+
+.osb3d-telop-news {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 70%, #334155 100%);
+}
+
+.osb3d-telop-tag {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 900;
+  color: #fef08a;
+  background: #0f172a;
+  border: 1.5px solid #ffffff;
+  padding: 2px 7px;
+  border-radius: 6px;
+  letter-spacing: 0.04em;
+}
+
+.osb3d-telop-text {
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1.25;
+  color: #ffffff;
+  text-shadow:
+    -2px -2px 0 #0f172a,
+    2px -2px 0 #0f172a,
+    -2px 2px 0 #0f172a,
+    2px 2px 0 #0f172a,
+    0 3px 8px rgba(0, 0, 0, 0.85);
+}
+
 .osb3d-overlay {
   position: fixed;
   inset: 0;

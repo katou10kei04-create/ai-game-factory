@@ -232,6 +232,8 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
           endingTitle: custom.endingTitle,
           unlockedEndingsCount: custom.unlockedEndingsCount,
           tableFlips: custom.tableFlips,
+          colleaguesLaunched: custom.colleaguesLaunched,
+          lastTelopText: custom.lastTelopText,
           destroyedCount: custom.destroyedCount,
           perfects: custom.perfects,
           goods: custom.goods,
@@ -250,6 +252,8 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
     expect(custom.cleared).toBe(true);
     expect((finalState?.elapsedMs ?? 0) / 1000).toBeGreaterThanOrEqual(29.5);
     expect((custom.tableFlips as number) ?? 0).toBeGreaterThanOrEqual(5);
+    expect((custom.colleaguesLaunched as number) ?? 0).toBeGreaterThanOrEqual(5);
+    expect(String(custom.lastTelopText ?? '').length).toBeGreaterThan(0);
     expect((custom.feverCount as number) ?? 0).toBeGreaterThanOrEqual(1);
     expect(usedFeverScrub).toBe(true);
     expect(custom.endingId).toBe('space-table-flip');

@@ -12,6 +12,7 @@ import {
   type OfficeEndingId,
   type OfficeEndingSpec,
 } from './officeSmashEndings';
+import { createOfficeTexturePack } from './officeFloorAssets';
 
 const GAME_ID = 'office-smash-beat';
 const SAVE_VERSION = 1;
@@ -48,6 +49,26 @@ const BASE_FOV = 60;
 type SubPhase = 'title' | 'intro' | 'walking' | 'gameover';
 type InputMode = 'idle' | 'swipe' | 'table-flip' | 'fever-scrub' | 'keyboard';
 type EndingAnimPhase = 'none' | 'cutscene' | 'result';
+type TelopStyle = 'gold' | 'crimson' | 'cyan' | 'news';
+
+interface SeatedColleague {
+  unit: THREE.Group;
+  side: -1 | 1;
+  seatGroup: THREE.Group;
+  leftArm: THREE.Mesh;
+  rightArm: THREE.Mesh;
+  outfitColor: number;
+  hairColor: number;
+  localPos: THREE.Vector3;
+}
+
+interface FlyingColleague3D {
+  group: THREE.Group;
+  vel: THREE.Vector3;
+  spin: THREE.Vector3;
+  lifeMs: number;
+  maxLifeMs: number;
+}
 
 type MeshKind =
   | 'sticky'
@@ -1271,6 +1292,11 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         👆 左右スワイプ／ドラッグで払う・↑上ドラッグでちゃぶ台返し！
       </div>
 
+      <div class="osb3d-telop osb3d-telop-gold osb3d-hidden" id="osb3d-telop">
+        <span class="osb3d-telop-tag" id="osb3d-telop-tag">速報</span>
+        <span class="osb3d-telop-text" id="osb3d-telop-text"></span>
+      </div>
+
       <div class="osb3d-overlay osb3d-overlay-bottom" id="osb3d-title">
         <div class="osb3d-card osb3d-title-card-compact">
           <div class="osb3d-kicker">THREE.JS 3D / 物理なぎ払い / 5種マルチED</div>
@@ -1325,6 +1351,9 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const judgeEl = root.querySelector<HTMLElement>('#osb3d-judge')!;
   const floatYenEl = root.querySelector<HTMLElement>('#osb3d-float-yen')!;
   const bottomHintEl = root.querySelector<HTMLElement>('#osb3d-bottom-hint')!;
+  const telopEl = root.querySelector<HTMLElement>('#osb3d-telop')!;
+  const telopTagEl = root.querySelector<HTMLElement>('#osb3d-telop-tag')!;
+  const telopTextEl = root.querySelector<HTMLElement>('#osb3d-telop-text')!;
   const titleOverlay = root.querySelector<HTMLElement>('#osb3d-title')!;
   const titleBestEl = root.querySelector<HTMLElement>('#osb3d-title-best')!;
   const titleDexEl = root.querySelector<HTMLElement>('#osb3d-title-dex')!;
@@ -1404,79 +1433,297 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   feverLightRight.position.set(4.5, 4.2, -2);
   scene.add(feverLightRight);
 
-  // オフィス床＋中央通路カーペット＋グリッド
+  // プロシージャルオフィス質感テクスチャー群（1度だけ生成して使い回す）
+  const officeTex = createOfficeTexturePack();
+
+  // オフィス用市松タイルカーペット床＋中央通路ランナー
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(26, 90),
-    new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.35, roughness: 0.5 }),
+    new THREE.MeshStandardMaterial({
+      map: officeTex.carpetFloor,
+      roughness: 0.78,
+      metalness: 0.08,
+    }),
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(0, 0, -22);
   scene.add(floor);
 
   const aisleCarpet = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.2, 86),
+    new THREE.PlaneGeometry(2.3, 86),
     new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      emissive: 0x0f172a,
-      roughness: 0.6,
+      map: officeTex.aisleRunner,
+      roughness: 0.65,
+      metalness: 0.1,
     }),
   );
   aisleCarpet.rotation.x = -Math.PI / 2;
   aisleCarpet.position.set(0, 0.015, -22);
   scene.add(aisleCarpet);
 
-  const gridHelper = new THREE.GridHelper(26, 30, 0x38bdf8, 0x1e293b);
-  gridHelper.position.set(0, 0.02, -22);
-  gridHelper.scale.z = 2.6;
-  scene.add(gridHelper);
+  // 左右の窓壁（定時18時の夕焼け〜夜景高層ビルシルエット）
+  const cityWindowMat = new THREE.MeshBasicMaterial({
+    map: officeTex.cityWindow,
+    side: THREE.DoubleSide,
+  });
+  const leftWindowWall = new THREE.Mesh(new THREE.PlaneGeometry(76, 5.2), cityWindowMat);
+  leftWindowWall.position.set(-6.6, 2.7, -22);
+  leftWindowWall.rotation.y = Math.PI / 2;
+  scene.add(leftWindowWall);
 
-  // 中央通路の両脇ガイドライン
-  const railMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 });
-  for (const rx of [-1.15, 1.15]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 82), railMat);
-    rail.position.set(rx, 0.03, -22);
-    scene.add(rail);
-  }
+  const rightWindowWall = new THREE.Mesh(new THREE.PlaneGeometry(76, 5.2), cityWindowMat);
+  rightWindowWall.position.set(6.6, 2.7, -22);
+  rightWindowWall.rotation.y = -Math.PI / 2;
+  scene.add(rightWindowWall);
 
-  // オフィス柱＋外側の背景デスク島（歩行に合わせて手前へスクロール）
+  // 共有ジオメトリ＆マテリアル（オフィスデスク島・蛍光灯・同僚モデル用）
+  const CORRIDOR_SPACING = 5.6;
+  const CORRIDOR_COUNT = 8;
   const corridorUnits: THREE.Group[] = [];
+  const seatedColleagues: SeatedColleague[] = [];
+  let flyingColleagues: FlyingColleague3D[] = [];
+
   const archMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    emissive: 0x38bdf8,
-    emissiveIntensity: 0.42,
+    color: 0xe2e8f0,
+    roughness: 0.55,
+    metalness: 0.15,
+  });
+  const ceilingLightMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xe0f2fe,
+    emissiveIntensity: 1.15,
+    roughness: 0.2,
+  });
+  const officeDeskTopMat = new THREE.MeshStandardMaterial({
+    map: officeTex.deskWood,
+    roughness: 0.45,
+    metalness: 0.08,
+  });
+  const officeDeskLegMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
     metalness: 0.55,
-    roughness: 0.3,
+    roughness: 0.35,
   });
-  const bgDeskMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
-  const bgPartitionMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    emissive: 0x1e40af,
-    emissiveIntensity: 0.25,
+  const officePartMat = new THREE.MeshStandardMaterial({
+    color: 0x64748b,
+    roughness: 0.65,
   });
+  const monitorBezelMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    metalness: 0.4,
+    roughness: 0.35,
+  });
+  const excelScreenMat = new THREE.MeshBasicMaterial({ map: officeTex.screenExcel });
+  const chatScreenMat = new THREE.MeshBasicMaterial({ map: officeTex.screenChat });
+  const chairFabricMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 });
+  const fileStandMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.45 });
+  const skinMatShared = new THREE.MeshStandardMaterial({ color: 0xfcd5b5, roughness: 0.55 });
+  const posterMats = officeTex.posters.map(
+    (tex) => new THREE.MeshBasicMaterial({ map: tex }),
+  );
 
-  for (let i = 0; i < 8; i++) {
+  // 共有ジオメトリ
+  const pillarGeo = new THREE.BoxGeometry(0.36, 5.1, 0.36);
+  const beamGeo = new THREE.BoxGeometry(11.6, 0.24, 0.36);
+  const lightPanelGeo = new THREE.BoxGeometry(2.6, 0.08, 0.65);
+  const posterGeo = new THREE.PlaneGeometry(0.68, 0.95);
+  const deskTopGeo = new THREE.BoxGeometry(2.15, 0.09, 1.35);
+  const deskPanelGeo = new THREE.BoxGeometry(0.08, 0.72, 1.3);
+  const partGeo = new THREE.BoxGeometry(2.15, 0.55, 0.08);
+  const monGeo = new THREE.BoxGeometry(0.66, 0.42, 0.06);
+  const screenGeo = new THREE.PlaneGeometry(0.58, 0.35);
+  const chairSeatGeo = new THREE.BoxGeometry(0.56, 0.09, 0.54);
+  const chairBackGeo = new THREE.BoxGeometry(0.54, 0.64, 0.09);
+  const fileGeo = new THREE.BoxGeometry(0.24, 0.34, 0.28);
+
+  const colTorsoGeo = new THREE.BoxGeometry(0.5, 0.64, 0.28);
+  const colHeadGeo = new THREE.BoxGeometry(0.36, 0.36, 0.36);
+  const colHairGeo = new THREE.BoxGeometry(0.39, 0.14, 0.39);
+  const colArmGeo = new THREE.BoxGeometry(0.15, 0.48, 0.16);
+  const colLegGeo = new THREE.BoxGeometry(0.18, 0.52, 0.2);
+
+  const colleagueOutfits = [0x1e3a5f, 0x334155, 0xe2e8f0, 0x0f766e, 0x4338ca, 0x7c2d12];
+  const colleagueHairs = [0x0f172a, 0x3b2314, 0x1e293b, 0x5c3a21];
+
+  for (let i = 0; i < CORRIDOR_COUNT; i++) {
     const unit = new THREE.Group();
-    const lp = new THREE.Mesh(new THREE.BoxGeometry(0.32, 5.2, 0.32), archMat);
-    lp.position.set(-4.8, 2.6, 0);
-    const rp = new THREE.Mesh(new THREE.BoxGeometry(0.32, 5.2, 0.32), archMat);
-    rp.position.set(4.8, 2.6, 0);
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(9.9, 0.24, 0.32), archMat);
-    beam.position.set(0, 5.2, 0);
-    unit.add(lp, rp, beam);
 
-    // 左右外側の背景オフィスパーテーション＆机
-    for (const sx of [-4.2, 4.2]) {
-      const part = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.35, 0.14), bgPartitionMat);
-      part.position.set(sx, 0.68, -2.5);
-      const desk = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.72, 0.8), bgDeskMat);
-      desk.position.set(sx, 0.36, -1.9);
-      unit.add(part, desk);
+    // 左右柱＋天井梁＋オフィス蛍光灯パネル
+    const lp = new THREE.Mesh(pillarGeo, archMat);
+    lp.position.set(-5.5, 2.55, 0);
+    const rp = new THREE.Mesh(pillarGeo, archMat);
+    rp.position.set(5.5, 2.55, 0);
+    const beam = new THREE.Mesh(beamGeo, archMat);
+    beam.position.set(0, 5.1, 0);
+    const lightCenter = new THREE.Mesh(lightPanelGeo, ceilingLightMat);
+    lightCenter.position.set(0, 4.98, -CORRIDOR_SPACING * 0.45);
+    const lightLeft = new THREE.Mesh(lightPanelGeo, ceilingLightMat);
+    lightLeft.position.set(-3.4, 4.98, -CORRIDOR_SPACING * 0.45);
+    const lightRight = new THREE.Mesh(lightPanelGeo, ceilingLightMat);
+    lightRight.position.set(3.4, 4.98, -CORRIDOR_SPACING * 0.45);
+    unit.add(lp, rp, beam, lightCenter, lightLeft, lightRight);
+
+    // 柱の内側に貼られた社内標語ポスター（「報連相」「残業ゼロ目標」「安全第一」「〆切厳守」）
+    const leftPoster = new THREE.Mesh(posterGeo, posterMats[i % posterMats.length]);
+    leftPoster.position.set(-5.31, 2.45, 0);
+    leftPoster.rotation.y = Math.PI / 2;
+    const rightPoster = new THREE.Mesh(posterGeo, posterMats[(i + 2) % posterMats.length]);
+    rightPoster.position.set(5.31, 2.45, 0);
+    rightPoster.rotation.y = -Math.PI / 2;
+    unit.add(leftPoster, rightPoster);
+
+    // 左右のオフィスデスク島（事務デスク＋パーテーション＋エクセル/チャットPC＋書類立て＋椅子＋着席同僚）
+    for (const side of [-1, 1] as Array<-1 | 1>) {
+      const islandX = side * 3.55;
+      const islandZ = -2.4;
+
+      // デスク天板＆側面パネル
+      const deskTop = new THREE.Mesh(deskTopGeo, officeDeskTopMat);
+      deskTop.position.set(islandX, 0.74, islandZ);
+      const legL = new THREE.Mesh(deskPanelGeo, officeDeskLegMat);
+      legL.position.set(islandX - 1.0, 0.36, islandZ);
+      const legR = new THREE.Mesh(deskPanelGeo, officeDeskLegMat);
+      legR.position.set(islandX + 1.0, 0.36, islandZ);
+      const part = new THREE.Mesh(partGeo, officePartMat);
+      part.position.set(islandX, 1.06, islandZ);
+      unit.add(deskTop, legL, legR, part);
+
+      // 2台のPCモニター（エクセル表＆ビジネスチャット画面テクスチャー）
+      for (let m = 0; m < 2; m++) {
+        const mx = islandX + (m === 0 ? -0.45 : 0.45);
+        const mz = islandZ + 0.14;
+        const mon = new THREE.Mesh(monGeo, monitorBezelMat);
+        mon.position.set(mx, 1.04, mz);
+        const scr = new THREE.Mesh(
+          screenGeo,
+          (i + m + (side === 1 ? 1 : 0)) % 2 === 0 ? excelScreenMat : chatScreenMat,
+        );
+        scr.position.set(mx, 1.04, mz + 0.036);
+        unit.add(mon, scr);
+      }
+
+      // 書類ファイル立て
+      const fileBox = new THREE.Mesh(fileGeo, fileStandMat);
+      fileBox.position.set(islandX - side * 0.85, 0.96, islandZ + 0.28);
+      unit.add(fileBox);
+
+      // オフィスチェア
+      const chairX = islandX - side * 0.32;
+      const chairZ = islandZ + 0.95;
+      const cSeat = new THREE.Mesh(chairSeatGeo, chairFabricMat);
+      cSeat.position.set(chairX, 0.48, chairZ);
+      const cBack = new THREE.Mesh(chairBackGeo, chairFabricMat);
+      cBack.position.set(chairX, 0.82, chairZ + 0.25);
+      unit.add(cSeat, cBack);
+
+      // 着席している3D同僚（備品を吹っ飛ばすと一緒に巻き込まれて吹っ飛ぶ！）
+      const outfitColor = colleagueOutfits[(i * 2 + (side === 1 ? 1 : 0)) % colleagueOutfits.length];
+      const hairColor = colleagueHairs[(i + (side === 1 ? 2 : 0)) % colleagueHairs.length];
+      const outfitMat = new THREE.MeshStandardMaterial({ color: outfitColor, roughness: 0.5 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.65 });
+
+      const seatGroup = new THREE.Group();
+      seatGroup.position.set(chairX, 0.52, chairZ);
+
+      const torso = new THREE.Mesh(colTorsoGeo, outfitMat);
+      torso.position.y = 0.36;
+      const head = new THREE.Mesh(colHeadGeo, skinMatShared);
+      head.position.y = 0.88;
+      const hair = new THREE.Mesh(colHairGeo, hairMat);
+      hair.position.set(0, 1.04, 0);
+      const leftArm = new THREE.Mesh(colArmGeo, outfitMat);
+      leftArm.position.set(-0.32, 0.44, -0.22);
+      leftArm.rotation.x = -1.1;
+      const rightArm = new THREE.Mesh(colArmGeo, outfitMat);
+      rightArm.position.set(0.32, 0.44, -0.22);
+      rightArm.rotation.x = -1.1;
+      seatGroup.add(torso, head, hair, leftArm, rightArm);
+      unit.add(seatGroup);
+
+      seatedColleagues.push({
+        unit,
+        side,
+        seatGroup,
+        leftArm,
+        rightArm,
+        outfitColor,
+        hairColor,
+        localPos: new THREE.Vector3(chairX, 0.52, chairZ),
+      });
     }
 
-    unit.position.z = -i * 6.5;
+    unit.position.z = -i * CORRIDOR_SPACING;
     scene.add(unit);
     corridorUnits.push(unit);
   }
+
+  const spawnFlyingColleague3D = (
+    worldPos: THREE.Vector3,
+    outfitColor: number,
+    hairColor: number,
+    launchDir: -1 | 1,
+    isTableFlip: boolean,
+    speedFactor: number,
+  ) => {
+    const group = new THREE.Group();
+    group.position.copy(worldPos);
+
+    const outfitMat = new THREE.MeshStandardMaterial({ color: outfitColor, roughness: 0.45 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.65 });
+
+    const torso = new THREE.Mesh(colTorsoGeo, outfitMat);
+    torso.position.y = 0.36;
+    const head = new THREE.Mesh(colHeadGeo, skinMatShared);
+    head.position.y = 0.88;
+    const hair = new THREE.Mesh(colHairGeo, hairMat);
+    hair.position.y = 1.04;
+    // 両手を上げてバンザイしながら吹っ飛ぶ！
+    const leftArm = new THREE.Mesh(colArmGeo, outfitMat);
+    leftArm.position.set(-0.36, 0.82, 0);
+    leftArm.rotation.z = 0.55;
+    const rightArm = new THREE.Mesh(colArmGeo, outfitMat);
+    rightArm.position.set(0.36, 0.82, 0);
+    rightArm.rotation.z = -0.55;
+    const leftLeg = new THREE.Mesh(colLegGeo, outfitMat);
+    leftLeg.position.set(-0.14, -0.18, 0);
+    leftLeg.rotation.z = 0.25;
+    const rightLeg = new THREE.Mesh(colLegGeo, outfitMat);
+    rightLeg.position.set(0.14, -0.18, 0);
+    rightLeg.rotation.z = -0.25;
+    group.add(torso, head, hair, leftArm, rightArm, leftLeg, rightLeg);
+
+    // 頭上のコミカルミニ吹き出し（「うわぁぁ！」「巻き込まれた！」「ついでに帰ろ！」等）
+    const bubbleTex =
+      officeTex.colleagueBubbles[colleaguesLaunched % officeTex.colleagueBubbles.length];
+    const bubble = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: bubbleTex, transparent: true, depthTest: false }),
+    );
+    bubble.position.set(0, 1.55, 0);
+    bubble.scale.set(1.75, 0.58, 1);
+    group.add(bubble);
+
+    scene.add(group);
+
+    // 縦画面(390x844)でも視界中央を横切って豪快に吹っ飛ぶ放物線（通路中央〜前方上空へ弧を描く！）
+    const inwardX = -Math.sign(worldPos.x || launchDir);
+    flyingColleagues.push({
+      group,
+      vel: new THREE.Vector3(
+        isTableFlip
+          ? inwardX * (2.2 + Math.random() * 1.8)
+          : inwardX * (3.2 + speedFactor * 1.1),
+        isTableFlip ? 10.5 + speedFactor * 1.8 : 7.8 + speedFactor * 1.4,
+        -5.5 - Math.random() * 2.5,
+      ),
+      spin: new THREE.Vector3(
+        (Math.random() - 0.5) * 9,
+        launchDir * 8.5,
+        -launchDir * 10,
+      ),
+      lifeMs: 0,
+      maxLifeMs: 1350,
+    });
+  };
 
   // 主人公の左右横（z = JUDGE_Z）に配置された3D横切りジャッジリング
   const judgeRingMat = new THREE.MeshStandardMaterial({
@@ -1572,6 +1819,12 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   let destroyedCount = 0;
   let maxTierDestroyed = -1;
   let tableFlips = 0;
+  let colleaguesLaunched = 0;
+  let lastTelopText = '';
+  let telopTimeout = 0;
+  let telopPriority = 0;
+  let telopExpiresAtMs = 0;
+  let finalSpurtTelopShown = false;
   let inputMode: InputMode = 'idle';
   let currentEnding: OfficeEndingSpec | null = null;
 
@@ -1639,7 +1892,8 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     endingWarnBlue = null;
     floor.visible = true;
     aisleCarpet.visible = true;
-    gridHelper.visible = true;
+    leftWindowWall.visible = true;
+    rightWindowWall.visible = true;
     for (const unit of corridorUnits) unit.visible = true;
   };
 
@@ -1802,7 +2056,8 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       activeFinishCamLook.set(0, 2.25, -1.5);
       floor.visible = false;
       aisleCarpet.visible = false;
-      gridHelper.visible = false;
+      leftWindowWall.visible = false;
+      rightWindowWall.visible = false;
       for (const unit of corridorUnits) unit.visible = false;
 
       const starCount = 180;
@@ -2047,6 +2302,10 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       window.clearTimeout(flipCutinTimeout);
       flipCutinTimeout = 0;
     }
+    if (telopTimeout) {
+      window.clearTimeout(telopTimeout);
+      telopTimeout = 0;
+    }
   };
 
   const clearNotesAndFx = () => {
@@ -2054,12 +2313,119 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     notes = [];
     for (const lt of launchedTargets) scene.remove(lt.group);
     launchedTargets = [];
+    for (const fc of flyingColleagues) scene.remove(fc.group);
+    flyingColleagues = [];
+    for (const sc of seatedColleagues) sc.seatGroup.visible = true;
     for (const d of debrisList) scene.remove(d.mesh);
     debrisList = [];
     for (const s of shockwaves) scene.remove(s.mesh);
     shockwaves = [];
     trailPoints = [];
     trailCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  };
+
+  const showTelop = (
+    tag: string,
+    text: string,
+    style: TelopStyle = 'gold',
+    durationMs = 1550,
+    priority = 1,
+  ) => {
+    const now = performance.now();
+    if (priority < telopPriority && now < telopExpiresAtMs) return;
+
+    lastTelopText = `${tag ? `【${tag}】` : ''}${text}`;
+    telopPriority = priority;
+    telopExpiresAtMs = now + durationMs;
+
+    telopTagEl.textContent = tag;
+    telopTagEl.style.display = tag ? 'inline-block' : 'none';
+    telopTextEl.textContent = text;
+    telopEl.className = `osb3d-telop osb3d-telop-${style}`;
+
+    if (!getOptions().reducedMotion) {
+      telopEl.animate(
+        [
+          { transform: 'translateX(-50%) scale(1.18) rotate(-2.4deg)', opacity: 0.25 },
+          { transform: 'translateX(-50%) scale(1) rotate(-1deg)', opacity: 1 },
+        ],
+        { duration: 170, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      );
+    }
+
+    if (telopTimeout) window.clearTimeout(telopTimeout);
+    telopTimeout = window.setTimeout(() => {
+      telopEl.classList.add('osb3d-hidden');
+      telopPriority = 0;
+      telopTimeout = 0;
+    }, durationMs);
+  };
+
+  const SMASH_TELOPS = [
+    ['実況', 'それメール1行で終わるじゃん！！'],
+    ['実況', '金曜18時の依頼を粉砕！！'],
+    ['実況', '残業拒否パワー解放！！'],
+    ['速報', 'もう誰も止められない！！'],
+    ['実況', '定時退社の美学が炸裂！！'],
+  ] as const;
+
+  const COLLEAGUE_TELOPS = [
+    ['悲報', '隣の同僚も巻き添え！！'],
+    ['実況', '同僚、ついでに定時退社！！'],
+    ['速報', '社内ボーリング状態！！'],
+  ] as const;
+
+  const launchNearbyColleagues = (
+    targetSide: -1 | 1,
+    launchDir: -1 | 1,
+    isTableFlip: boolean,
+    speedFactor: number,
+  ): number => {
+    const maxLaunch = isTableFlip || feverActive ? 2 : 1;
+    let launchedNow = 0;
+
+    // 近く（z: -11 .. +3.5）の席に座っている同僚を優先して巻き込む
+    const candidates = seatedColleagues
+      .filter((sc) => {
+        if (!sc.seatGroup.visible) return false;
+        const wz = sc.unit.position.z + sc.localPos.z;
+        if (wz < -11.5 || wz > 3.8) return false;
+        if (!isTableFlip && !feverActive && sc.side !== targetSide) return false;
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          Math.abs(a.unit.position.z + a.localPos.z - JUDGE_Z) -
+          Math.abs(b.unit.position.z + b.localPos.z - JUDGE_Z),
+      );
+
+    for (const sc of candidates) {
+      if (launchedNow >= maxLaunch) break;
+      sc.seatGroup.visible = false;
+      const worldPos = new THREE.Vector3(
+        sc.localPos.x,
+        sc.localPos.y,
+        sc.unit.position.z + sc.localPos.z,
+      );
+      spawnFlyingColleague3D(
+        worldPos,
+        sc.outfitColor,
+        sc.hairColor,
+        isTableFlip ? sc.side : launchDir,
+        isTableFlip,
+        speedFactor,
+      );
+      colleaguesLaunched += 1;
+      launchedNow += 1;
+    }
+
+    if (launchedNow > 0) {
+      sound.playColleagueLaunch(colleaguesLaunched);
+      const [tag, msg] =
+        COLLEAGUE_TELOPS[(colleaguesLaunched - 1) % COLLEAGUE_TELOPS.length];
+      showTelop(tag, msg, 'cyan', 1350, 2);
+    }
+    return launchedNow;
   };
 
   const pushTrailPoint = (x: number, y: number, color: string, width = 10) => {
@@ -2358,6 +2724,8 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         destroyedCount,
         maxTierDestroyed,
         tableFlips,
+        colleaguesLaunched,
+        lastTelopText,
         inputMode,
         endingId: currentEnding?.id ?? null,
         endingTitle: currentEnding?.fullTitle ?? null,
@@ -2421,6 +2789,15 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     salaryman.feverAura.visible = true;
     sound.playFeverTrigger();
     triggerHaptic([30, 30, 60]);
+    showTelop(
+      '超速報',
+      feverCount % 2 === 1
+        ? '理性リミッター完全解除！！'
+        : '全フロア壊滅モード突入！！',
+      'crimson',
+      1900,
+      3,
+    );
 
     if (!getOptions().reducedMotion) {
       camShakeMs = 260;
@@ -2573,6 +2950,15 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       showTableFlipCutin();
       tableFlipAnimMs = 300;
       smashSwingMs = 0;
+      showTelop(
+        '神業',
+        tableFlips % 2 === 1
+          ? '伝統芸能・ちゃぶ台返し炸裂！！'
+          : '机が天井を突き破った！！',
+        'gold',
+        1500,
+        3,
+      );
     } else {
       sound.playOfficeSmash(spec.tier, combo, isPerfect, feverActive);
       triggerHaptic(isPerfect ? 16 : 8);
@@ -2584,6 +2970,19 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         feverActive ? 0xfacc15 : directionMatch ? 0xf43f5e : 0x38bdf8,
       );
       (salaryman.smashArc.material as THREE.MeshBasicMaterial).opacity = 0.92;
+    }
+
+    // 近くのデスク席に座る3D同僚も巻き込んで吹っ飛ばす！
+    const launchedColleaguesNow = launchNearbyColleagues(
+      side,
+      launchDir,
+      isTableFlip,
+      speedFactor,
+    );
+    if (!isTableFlip && launchedColleaguesNow === 0 && destroyedCount % 3 === 1) {
+      const [tag, msg] =
+        SMASH_TELOPS[(destroyedCount - 1) % SMASH_TELOPS.length];
+      showTelop(tag, msg, 'gold', 1350, 1);
     }
 
     // 初撃の破片＆ショックウェーブ
@@ -2642,6 +3041,13 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
     if (combo >= 5 && combo % 5 === 0) {
       playComboMilestone600ms(combo);
+      showTelop(
+        `${combo}連撃`,
+        combo >= 15 ? 'もう誰も止められない！！' : '残業拒否パワー解放！！',
+        'crimson',
+        1450,
+        2,
+      );
     }
 
     syncHudAndState();
@@ -2659,6 +3065,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     endingAnimPhase = 'result';
     gameOverAtMs = performance.now();
     endingCutsceneHudEl.classList.add('osb3d-hidden');
+    telopEl.classList.add('osb3d-hidden');
     overOverlay.classList.remove('osb3d-hidden');
     playFinishCelebration1300ms();
 
@@ -2752,7 +3159,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     overStatsEl.innerHTML = [
       `壊滅率：<strong>${rate}%</strong>${isNewBest ? ' ✨NEW BEST!' : ''}　破壊数：<strong>${destroyedCount}件</strong>`,
       `最大コンボ：<strong>${maxCombo}</strong>　ちゃぶ台返し：<strong>${tableFlips}回</strong>`,
-      `FEVER：<strong>${feverCount}回</strong>　累計：${formatYen(saveData.totalDestroyedYen)}`,
+      `巻き込んだ同僚：<strong>${colleaguesLaunched}人</strong>　FEVER：<strong>${feverCount}回</strong>`,
     ].join('<br/>');
     resultDexEl.innerHTML = renderEndingDexHtml(
       saveData.unlockedEndings,
@@ -2762,6 +3169,16 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
     const unlockedCount = saveData.unlockedEndings.length;
     pendingShareInfo = { ending, rate, titleName, unlockedCount };
+
+    const endingTelops: Record<OfficeEndingId, [string, string, TelopStyle]> = {
+      'legendary-clockout': ['実況', '上司、定時の空へ打ち上げ──', 'gold'],
+      'new-ceo': ['速報', '株主総会、まさかの満場一致！！', 'gold'],
+      'space-table-flip': ['速報', '上司、成層圏へ── 宇宙定時退社！！', 'cyan'],
+      'iron-mental-promotion': ['悲報', '明日の仕事が2倍になりました', 'news'],
+      'apology-letters-1000': ['緊急', '始末書タワー建設・残業確定！！', 'crimson'],
+    };
+    const [eTag, eMsg, eStyle] = endingTelops[ending.id];
+    showTelop(eTag, eMsg, eStyle, endingCutsceneDurationMs + 200, 3);
 
     if (
       ending.id === 'legendary-clockout' ||
@@ -2819,6 +3236,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     salaryman.head.rotation.set(0, 0, 0);
 
     spawnUpcomingNotes();
+    showTelop('注釈', '※このオフィスはフィクションです', 'news', 1500, 2);
     syncHudAndState();
   };
 
@@ -2849,6 +3267,11 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     destroyedCount = 0;
     maxTierDestroyed = -1;
     tableFlips = 0;
+    colleaguesLaunched = 0;
+    lastTelopText = '';
+    telopPriority = 0;
+    telopExpiresAtMs = 0;
+    finalSpurtTelopShown = false;
     inputMode = 'idle';
     currentEnding = null;
     feverGauge = 0;
@@ -2879,6 +3302,8 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     centerFxEl.classList.add('osb3d-hidden');
     bottomHintEl.classList.add('osb3d-hidden');
     introCutinEl.classList.remove('osb3d-hidden');
+    telopEl.classList.add('osb3d-hidden');
+    showTelop('緊急速報', '限界社会人、ついにキレる！！', 'crimson', 1650, 3);
     judgeEl.textContent = '';
     floatYenEl.textContent = '';
 
@@ -3330,13 +3755,45 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
           }
         }
 
-        // オフィス柱＆背景デスク島を手前へスクロール
+        // 残り5秒ラストスパートテロップ
+        if (
+          !finalSpurtTelopShown &&
+          roundDurationMs >= 10_000 &&
+          roundDurationMs - elapsedMs <= 5_000
+        ) {
+          finalSpurtTelopShown = true;
+          showTelop(
+            '残り5秒',
+            '定時チャイムまであと5秒！！全部ぶっ壊せ！！',
+            'crimson',
+            2200,
+            3,
+          );
+        }
+
+        // オフィス柱＆デスク島＆着席同僚を手前へスクロール
         const scrollSpeed = feverActive ? 22 : 15;
         for (const unit of corridorUnits) {
           unit.position.z += scrollSpeed * sec;
-          if (unit.position.z > 6) unit.position.z -= 8 * 6.5;
+          if (unit.position.z > 6) {
+            unit.position.z -= CORRIDOR_COUNT * CORRIDOR_SPACING;
+            // 奥へ回り込んだデスク島の同僚を再着席させる
+            for (const sc of seatedColleagues) {
+              if (sc.unit === unit) sc.seatGroup.visible = true;
+            }
+          }
         }
-        gridHelper.position.z = -22 + ((elapsedMs * 0.015) % 2.4);
+        // 着席同僚のPCタイピング微モーション
+        for (let i = 0; i < seatedColleagues.length; i++) {
+          const sc = seatedColleagues[i];
+          if (!sc.seatGroup.visible) continue;
+          const tWave = Math.sin(now * 0.015 + i * 1.3) * 0.14;
+          sc.leftArm.rotation.x = -1.1 + tWave;
+          sc.rightArm.rotation.x = -1.1 - tWave;
+        }
+        // 床タイルカーペット＆中央通路ランナーのテクスチャースクロール
+        officeTex.carpetFloor.offset.y -= scrollSpeed * sec * 0.18;
+        officeTex.aisleRunner.offset.y -= scrollSpeed * sec * 0.36;
 
         syncHudAndState();
       }
@@ -3711,13 +4168,35 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       const hue = (now * 0.00055) % 1;
       feverLightLeft.color.setHSL(hue, 0.95, 0.58);
       feverLightRight.color.setHSL((hue + 0.35) % 1, 0.95, 0.58);
-      archMat.emissive.setHSL((hue + 0.12) % 1, 0.9, 0.5);
+      ceilingLightMat.emissive.setHSL((hue + 0.12) % 1, 0.95, 0.58);
+      ceilingLightMat.emissiveIntensity = 1.65;
       judgeRingMat.emissive.setHex(0xfacc15);
     } else {
       feverLightLeft.color.setHex(0xf43f5e);
       feverLightRight.color.setHex(0xfacc15);
-      archMat.emissive.setHex(0x38bdf8);
+      ceilingLightMat.emissive.setHex(0xe0f2fe);
+      ceilingLightMat.emissiveIntensity = 1.1;
       judgeRingMat.emissive.setHex(0xf43f5e);
+    }
+
+    // 吹っ飛んでいる3D同僚の物理アニメーション（バンザイ回転＆重力）
+    for (let i = flyingColleagues.length - 1; i >= 0; i--) {
+      const fc = flyingColleagues[i];
+      fc.lifeMs += dt;
+      if (fc.lifeMs >= fc.maxLifeMs) {
+        scene.remove(fc.group);
+        flyingColleagues.splice(i, 1);
+        continue;
+      }
+      fc.vel.y -= 17 * sec;
+      fc.group.position.addScaledVector(fc.vel, sec);
+      fc.group.rotation.x += fc.spin.x * sec;
+      fc.group.rotation.y += fc.spin.y * sec;
+      fc.group.rotation.z += fc.spin.z * sec;
+      const remain = 1 - fc.lifeMs / fc.maxLifeMs;
+      if (remain < 0.25) {
+        fc.group.scale.setScalar(Math.max(0.05, remain / 0.25));
+      }
     }
 
     // 左右ジャッジリング脈動

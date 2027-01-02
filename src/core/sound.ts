@@ -377,6 +377,16 @@ export class SoundEngine {
     this.tone(ctx, 165, 48, 0.15, 'sawtooth', 0.18, now);
   }
 
+  /** 同僚が巻き込まれて吹っ飛ぶコミカルSE（「うわぁ〜！」風ピッチスライド） */
+  playColleagueLaunch(index = 0): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const pitchBase = 340 + (index % 4) * 55;
+    this.tone(ctx, pitchBase, pitchBase * 2.15, 0.22, 'triangle', 0.13, now);
+    this.tone(ctx, pitchBase * 1.4, pitchBase * 0.78, 0.16, 'sine', 0.08, now + 0.09);
+  }
+
   /** エンディング分岐別の専用フィニッシュ音 */
   playEndingSting(endingId: string): void {
     const ctx = this.getContext();
