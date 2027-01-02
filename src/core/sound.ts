@@ -335,6 +335,46 @@ export class SoundEngine {
     this.tone(ctx, 380, 620, 0.14, 'triangle', 0.14, now + 0.05);
   }
 
+  /** ちゃぶ台返し（上フリック）専用SE：重量級の跳ね上げ＋豪快炸裂 */
+  playTableFlip(fever = false): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, 0.18, 0.22, now);
+    this.tone(ctx, 140, 560, 0.19, 'sawtooth', 0.18, now);
+    this.tone(ctx, 280, fever ? 1120 : 880, 0.22, 'triangle', 0.17, now + 0.04);
+    this.tone(ctx, 523.25, 1046.5, 0.2, 'sine', 0.14, now + 0.09);
+  }
+
+  /** エンディング分岐別の専用フィニッシュ音 */
+  playEndingSting(endingId: string): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (endingId === 'apology-letters-1000') {
+      // 警告パトランプ＋絶望下降音
+      this.tone(ctx, 440, 311.13, 0.22, 'sawtooth', 0.14, now);
+      this.tone(ctx, 311.13, 196, 0.34, 'sawtooth', 0.15, now + 0.2);
+      return;
+    }
+    if (endingId === 'iron-mental-promotion') {
+      // 学校のチャイム風＋軽いズコー
+      [523.25, 659.25, 587.33, 392.0].forEach((f, i) => {
+        this.tone(ctx, f, f, 0.18, 'sine', 0.13, now + i * 0.12);
+      });
+      return;
+    }
+    if (endingId === 'space-table-flip') {
+      // 宇宙ワープ上昇アルペジオ
+      [392.0, 523.25, 659.25, 987.77, 1318.5, 1760.0].forEach((f, i) => {
+        this.tone(ctx, f, f * 1.08, 0.26, 'sine', 0.15, now + i * 0.065);
+      });
+      return;
+    }
+    // legendary-clockout / new-ceo: 豪華ファンファーレ
+    this.playFinishFanfare();
+  }
+
   private tone(
     ctx: AudioContext,
     startFreq: number,

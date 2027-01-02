@@ -6,6 +6,12 @@ import { hideShareOverlay, showShareOverlay } from '../core/share';
 import { SoundEngine } from '../core/sound';
 import { loadGameSave, writeGameSave } from '../core/storage';
 import { getTimeBucket, TelemetryClient } from '../core/telemetry';
+import {
+  determineOfficeEnding,
+  OFFICE_ENDINGS,
+  type OfficeEndingId,
+  type OfficeEndingSpec,
+} from './officeSmashEndings';
 
 const GAME_ID = 'office-smash-beat';
 const SAVE_VERSION = 1;
@@ -20,11 +26,17 @@ const BEAT_MS = 60_000 / BPM; // 約 483.87ms
 const NOTE_LEAD_MS = BEAT_MS * 3.2; // 約 1548ms（通路の奥から主人公の横へ迫る時間）
 const FIRST_NOTE_MS = BEAT_MS * 2;
 
-const PERFECT_WINDOW_MS = 115;
-const FEVER_PERFECT_WINDOW_MS = 145;
-const GOOD_WINDOW_MS = 215;
+const PERFECT_WINDOW_MS = 120;
+const FEVER_PERFECT_WINDOW_MS = 155;
+const GOOD_WINDOW_MS = 230;
+const TABLE_FLIP_WINDOW_MS = 265;
+const FEVER_SCRUB_WINDOW_MS = 290;
 const FEVER_DURATION_MS = 6_000;
 const DESTRUCTION_100_YEN = 10_000_000;
+
+const SWIPE_MIN_PX = 28;
+const TABLE_FLIP_MIN_DY = -42;
+const FEVER_SCRUB_STEP_PX = 34;
 
 const SPAWN_Z = -32;
 const JUDGE_Z = 0.5;
@@ -32,6 +44,7 @@ const SIDE_LANE_X = 2.05;
 const BASE_FOV = 60;
 
 type SubPhase = 'title' | 'intro' | 'walking' | 'gameover';
+type InputMode = 'idle' | 'swipe' | 'table-flip' | 'fever-scrub' | 'keyboard';
 
 type MeshKind =
   | 'sticky'
@@ -171,6 +184,7 @@ interface SaveData {
   totalDestroyedYen: number;
   bestMaxCombo: number;
   plays: number;
+  unlockedEndings: OfficeEndingId[];
 }
 
 const DEFAULT_SAVE: SaveData = {
@@ -178,6 +192,7 @@ const DEFAULT_SAVE: SaveData = {
   totalDestroyedYen: 0,
   bestMaxCombo: 0,
   plays: 0,
+  unlockedEndings: [],
 };
 
 interface BeatNote3D {
@@ -189,6 +204,26 @@ interface BeatNote3D {
   bodyGroup: THREE.Group;
   lockRing: THREE.Mesh;
   resolved: boolean;
+}
+
+interface LaunchedTarget3D {
+  group: THREE.Object3D;
+  vel: THREE.Vector3;
+  spin: THREE.Vector3;
+  lifeMs: number;
+  maxLifeMs: number;
+  primaryColor: number;
+  accentColor: number;
+  isTableFlip: boolean;
+}
+
+interface TrailPoint {
+  x: number;
+  y: number;
+  lifeMs: number;
+  maxLifeMs: number;
+  color: string;
+  width: number;
 }
 
 interface Debris3D {
@@ -272,6 +307,80 @@ function createStressBubbleSprite(text: string, borderHex: string): THREE.Sprite
   );
   sprite.scale.set(1.05, 0.32, 1);
   return sprite;
+}
+
+/**
+ * エンディング3Dオチ演出用の巨大フローティング看板スプライト
+ */
+function createEndingBannerSprite(
+  mainText: string,
+  subText: string,
+  borderHex: string,
+  bgRgba = 'rgba(15, 23, 42, 0.94)',
+): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 176;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = bgRgba;
+  ctx.strokeStyle = borderHex;
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.roundRect(14, 14, 612, 148, 26);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.font = '900 42px "Segoe UI Emoji", "Apple Color Emoji", system-ui, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(mainText, 320, subText ? 66 : 90);
+
+  if (subText) {
+    ctx.font = 'bold 30px "Segoe UI Emoji", "Apple Color Emoji", system-ui, sans-serif';
+    ctx.fillStyle = '#fef08a';
+    ctx.fillText(subText, 320, 122);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
+  );
+  sprite.scale.set(2.35, 0.65, 1);
+  return sprite;
+}
+
+function renderEndingDexHtml(
+  unlockedIds: OfficeEndingId[],
+  currentEndingId?: OfficeEndingId,
+  newlyUnlocked?: boolean,
+): string {
+  const unlockedSet = new Set(unlockedIds);
+  const items = OFFICE_ENDINGS.map((ed) => {
+    const unlocked = unlockedSet.has(ed.id);
+    const isCurrent = currentEndingId === ed.id;
+    const badgeClass = unlocked
+      ? `osb3d-dex-item is-unlocked${isCurrent ? ' is-current' : ''}`
+      : 'osb3d-dex-item is-locked';
+    const label = unlocked ? `${ed.icon} ${ed.shortTitle}` : `🔒 ${ed.code}: ？？？`;
+    const sub = unlocked
+      ? `${ed.code}${isCurrent && newlyUnlocked ? ' <em class="osb3d-dex-new">NEW</em>' : ''}`
+      : ed.hint;
+    return `<div class="${badgeClass}" title="${ed.hint}">
+      <span class="osb3d-dex-title">${label}</span>
+      <span class="osb3d-dex-sub">${sub}</span>
+    </div>`;
+  }).join('');
+
+  return `
+    <div class="osb3d-dex-head">
+      <span>📖 ED図鑑：<strong>${unlockedSet.size} / ${OFFICE_ENDINGS.length}</strong> 解放</span>
+      <span class="osb3d-dex-tip">${unlockedSet.size === OFFICE_ENDINGS.length ? '✨ 全EDコンプリート!' : '条件を満たして全5種集めよう'}</span>
+    </div>
+    <div class="osb3d-dex-grid">${items}</div>
+  `;
 }
 
 /**
@@ -880,10 +989,19 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     SAVE_VERSION,
     DEFAULT_SAVE,
   ).data;
+  if (!Array.isArray(saveData.unlockedEndings)) {
+    saveData.unlockedEndings = [];
+  } else {
+    const validIds = new Set<string>(OFFICE_ENDINGS.map((e) => e.id));
+    saveData.unlockedEndings = Array.from(
+      new Set(saveData.unlockedEndings.filter((id) => validIds.has(id))),
+    );
+  }
 
   root.innerHTML = `
     <div class="osb3d-stage" id="osb3d-stage">
       <div class="osb3d-canvas-host" id="osb3d-canvas-host"></div>
+      <canvas class="osb3d-trail-canvas" id="osb3d-trail-canvas"></canvas>
 
       <div class="osb3d-hud osb3d-hidden" id="osb3d-hud">
         <div class="osb3d-hud-top">
@@ -911,8 +1029,12 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         💢 もう限界だァァァ！！定時で帰る！！
       </div>
 
+      <div class="osb3d-flip-cutin osb3d-hidden" id="osb3d-flip-cutin">
+        💥 ちゃぶ台返し！！ 💥
+      </div>
+
       <div class="osb3d-fever-banner osb3d-hidden" id="osb3d-fever-banner">
-        🔥 理性ゼロ・暴走ちゃぶ台フィーバー!! (×2.5) 🔥
+        🔥 FEVER!! 長押しグリグリで両側連続なぎ払い!! (×2.5) 🔥
       </div>
 
       <div class="osb3d-center-fx osb3d-hidden" id="osb3d-center-fx">
@@ -925,29 +1047,32 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       </div>
 
       <div class="osb3d-bottom-hint osb3d-hidden" id="osb3d-bottom-hint">
-        👆 対象を横切る瞬間にタップ / SPACE でぶっ壊せ！
+        👆 左右スワイプ／ドラッグで払う・↑上ドラッグでちゃぶ台返し！
       </div>
 
       <div class="osb3d-overlay osb3d-overlay-bottom" id="osb3d-title">
         <div class="osb3d-card osb3d-title-card-compact">
-          <div class="osb3d-kicker">THREE.JS 3D / BPM 124 / 30秒ストレス発散</div>
+          <div class="osb3d-kicker">THREE.JS 3D / 物理なぎ払い / 5種マルチED</div>
           <h2>OFFICE SMASH BEAT 3D</h2>
           <p class="osb3d-desc">
-            限界社会人が席を蹴って立ち上がり、オフィス中央を闊歩！<br/>
-            左右に横切るオフィス備品をビートに合わせて片手タップで粉砕しろ！
+            左右スワイプ／ドラッグで3Dオフィス備品を豪快になぎ払い！<br/>
+            上ドラッグで<strong>【ちゃぶ台返し】</strong>発動！30秒の暴れっぷりで5種のオチに分岐！
           </p>
           <div class="osb3d-best" id="osb3d-title-best"></div>
+          <div class="osb3d-dex-box" id="osb3d-title-dex"></div>
           <button type="button" class="osb3d-cta-btn" id="osb3d-start-btn">▶ タップ / SPACE で限界突破（破壊開始）</button>
         </div>
       </div>
 
-      <div class="osb3d-overlay osb3d-hidden" id="osb3d-gameover">
+      <div class="osb3d-overlay osb3d-overlay-result osb3d-hidden" id="osb3d-gameover">
         <div class="osb3d-card osb3d-result-card" id="osb3d-result-card">
+          <div class="osb3d-ending-pill" id="osb3d-ending-pill">ED1：伝説の定時退社</div>
           <h2 id="osb3d-over-heading">🎉 定時退社完了!!</h2>
-          <div class="osb3d-over-caption">本日のオフィス破壊総額</div>
+          <p class="osb3d-ending-story" id="osb3d-ending-story"></p>
           <div class="osb3d-over-yen" id="osb3d-over-yen">¥0</div>
           <div class="osb3d-title-badge" id="osb3d-over-title-badge">称号：おとなしい新入社員</div>
           <div class="osb3d-over-stats" id="osb3d-over-stats"></div>
+          <div class="osb3d-dex-box" id="osb3d-result-dex"></div>
           <button type="button" class="osb3d-retry-btn" id="osb3d-retry-btn">🔁 タップ / SPACE でもう一回ぶっ壊す！</button>
         </div>
       </div>
@@ -956,6 +1081,8 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
   const stageEl = root.querySelector<HTMLElement>('#osb3d-stage')!;
   const hostEl = root.querySelector<HTMLElement>('#osb3d-canvas-host')!;
+  const trailCanvas = root.querySelector<HTMLCanvasElement>('#osb3d-trail-canvas')!;
+  const trailCtx = trailCanvas.getContext('2d')!;
   const hudEl = root.querySelector<HTMLElement>('#osb3d-hud')!;
   const yenEl = root.querySelector<HTMLElement>('#osb3d-yen')!;
   const timerEl = root.querySelector<HTMLElement>('#osb3d-timer')!;
@@ -966,6 +1093,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const tierBadgeEl = root.querySelector<HTMLElement>('#osb3d-tier-badge')!;
   const feverFillEl = root.querySelector<HTMLElement>('#osb3d-fever-fill')!;
   const introCutinEl = root.querySelector<HTMLElement>('#osb3d-intro-cutin')!;
+  const flipCutinEl = root.querySelector<HTMLElement>('#osb3d-flip-cutin')!;
   const feverBannerEl = root.querySelector<HTMLElement>('#osb3d-fever-banner')!;
   const centerFxEl = root.querySelector<HTMLElement>('#osb3d-center-fx')!;
   const comboBoxEl = root.querySelector<HTMLElement>('#osb3d-combo-box')!;
@@ -975,12 +1103,16 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const bottomHintEl = root.querySelector<HTMLElement>('#osb3d-bottom-hint')!;
   const titleOverlay = root.querySelector<HTMLElement>('#osb3d-title')!;
   const titleBestEl = root.querySelector<HTMLElement>('#osb3d-title-best')!;
+  const titleDexEl = root.querySelector<HTMLElement>('#osb3d-title-dex')!;
   const overOverlay = root.querySelector<HTMLElement>('#osb3d-gameover')!;
   const resultCardEl = root.querySelector<HTMLElement>('#osb3d-result-card')!;
+  const endingPillEl = root.querySelector<HTMLElement>('#osb3d-ending-pill')!;
   const overHeadingEl = root.querySelector<HTMLElement>('#osb3d-over-heading')!;
+  const endingStoryEl = root.querySelector<HTMLElement>('#osb3d-ending-story')!;
   const overYenEl = root.querySelector<HTMLElement>('#osb3d-over-yen')!;
   const overTitleBadgeEl = root.querySelector<HTMLElement>('#osb3d-over-title-badge')!;
   const overStatsEl = root.querySelector<HTMLElement>('#osb3d-over-stats')!;
+  const resultDexEl = root.querySelector<HTMLElement>('#osb3d-result-dex')!;
   const startBtn = root.querySelector<HTMLButtonElement>('#osb3d-start-btn')!;
   const retryBtn = root.querySelector<HTMLButtonElement>('#osb3d-retry-btn')!;
 
@@ -1025,6 +1157,11 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     renderer.domElement.style.height = `${h}px`;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+
+    const dpr = testMode ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+    trailCanvas.width = Math.max(1, Math.round(window.innerWidth * dpr));
+    trailCanvas.height = Math.max(1, Math.round(window.innerHeight * dpr));
+    trailCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   };
   resize();
   window.addEventListener('resize', resize);
@@ -1154,6 +1291,20 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   scene.add(introDeskGroup);
   scene.add(introChairGroup);
 
+  // エンディング専用3Dプロップ群（ED1〜ED5で動的切替）
+  const endingPropsGroup = new THREE.Group();
+  scene.add(endingPropsGroup);
+  let endingConfetti: Array<{ mesh: THREE.Mesh; speedY: number; spin: number }> = [];
+  let endingSpaceFloaters: Array<{
+    mesh: THREE.Object3D;
+    baseY: number;
+    phase: number;
+    spinX: number;
+    spinY: number;
+  }> = [];
+  let endingWarnRed: THREE.PointLight | null = null;
+  let endingWarnBlue: THREE.PointLight | null = null;
+
   // ---------------------------------------------------------------------------
   // ゲーム状態
   // ---------------------------------------------------------------------------
@@ -1172,6 +1323,11 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   let perfects = 0;
   let goods = 0;
   let misses = 0;
+  let destroyedCount = 0;
+  let maxTierDestroyed = -1;
+  let tableFlips = 0;
+  let inputMode: InputMode = 'idle';
+  let currentEnding: OfficeEndingSpec | null = null;
 
   let feverGauge = 0;
   let feverActive = false;
@@ -1182,9 +1338,12 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   let nextNoteIndex = 0;
   let nextNoteId = 1;
   let notes: BeatNote3D[] = [];
+  let launchedTargets: LaunchedTarget3D[] = [];
   let debrisList: Debris3D[] = [];
   let shockwaves: Shockwave3D[] = [];
+  let trailPoints: TrailPoint[] = [];
   let finishTimeouts: number[] = [];
+  let flipCutinTimeout = 0;
 
   // 演出・キャラクターモーション状態
   let camShakeMs = 0;
@@ -1193,10 +1352,13 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   let judgePulseScale = 1;
   let smashSwingSide: -1 | 0 | 1 = 0;
   let smashSwingMs = 0;
+  let tableFlipAnimMs = 0;
   let chairKicked = false;
   const chairVel = new THREE.Vector3();
   const chairSpin = new THREE.Vector3();
   const currentCamLook = titleCamLook.clone();
+  const activeFinishCamPos = finishCamPos.clone();
+  const activeFinishCamLook = finishCamLook.clone();
 
   // game-feedback スキル準拠: 連打時アニメーション上書きハンドル
   let yenAnim: Animation | null = null;
@@ -1208,10 +1370,275 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     if (saveData.bestYen > 0) {
       titleBestEl.innerHTML = `自己ベスト: <strong>${formatYen(saveData.bestYen)}</strong> / 累計破壊額: ${formatYen(saveData.totalDestroyedYen)}`;
     } else {
-      titleBestEl.textContent = '30秒でどれだけ3Dオフィスを壊滅できるか挑戦！';
+      titleBestEl.textContent = '30秒で3Dオフィスをぶっ壊せ！全5種エンディング収集対応';
     }
+    titleDexEl.innerHTML = renderEndingDexHtml(saveData.unlockedEndings);
   };
   refreshTitleBest();
+
+  const clearEndingProps = () => {
+    while (endingPropsGroup.children.length > 0) {
+      endingPropsGroup.remove(endingPropsGroup.children[0]);
+    }
+    endingConfetti = [];
+    endingSpaceFloaters = [];
+    endingWarnRed = null;
+    endingWarnBlue = null;
+    floor.visible = true;
+    aisleCarpet.visible = true;
+    gridHelper.visible = true;
+    for (const unit of corridorUnits) unit.visible = true;
+  };
+
+  const setupEndingScene3D = (ending: OfficeEndingSpec) => {
+    clearEndingProps();
+    leftJudgePad.visible = false;
+    rightJudgePad.visible = false;
+    judgeLine.visible = false;
+    introDeskGroup.visible = false;
+    introChairGroup.visible = false;
+
+    if (ending.id === 'legendary-clockout') {
+      // ED1: 燃えるオフィスと火花を背に振り返らずガッツポーズで18:00定時退社
+      activeFinishCamPos.set(1.65, 2.05, 4.3);
+      activeFinishCamLook.set(0, 1.35, -0.4);
+      const fireLight = new THREE.PointLight(0xf97316, 4.5, 26);
+      fireLight.position.set(0, 2.5, -5.0);
+      endingPropsGroup.add(fireLight);
+
+      const banner = createEndingBannerSprite(
+        '🔥 18:00 JUST 定時退社!!',
+        '燃えるオフィスを振り返らない伝説',
+        '#f97316',
+        'rgba(67, 20, 7, 0.92)',
+      );
+      banner.position.set(0, 3.15, -0.8);
+      endingPropsGroup.add(banner);
+      return;
+    }
+
+    if (ending.id === 'new-ceo') {
+      // ED2: 黄金の光と紙吹雪の中、王者の仁王立ち＆巨大「NEW CEO」
+      activeFinishCamPos.set(0, 2.15, 4.65);
+      activeFinishCamLook.set(0, 1.45, 0.2);
+
+      const goldSpot = new THREE.Mesh(
+        new THREE.ConeGeometry(2.6, 8.5, 24, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: 0xfacc15,
+          transparent: true,
+          opacity: 0.16,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      goldSpot.position.set(0, 4.2, JUDGE_Z);
+      endingPropsGroup.add(goldSpot);
+
+      const crown = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.24, 0.28, 6),
+        new THREE.MeshStandardMaterial({
+          color: 0xfacc15,
+          emissive: 0xd97706,
+          emissiveIntensity: 0.9,
+          metalness: 0.85,
+          roughness: 0.15,
+        }),
+      );
+      crown.position.set(0, 2.38, JUDGE_Z);
+      endingPropsGroup.add(crown);
+
+      const banner = createEndingBannerSprite(
+        '👑 NEW CEO 就任!!',
+        '株主大絶賛・圧倒的リーダーシップ',
+        '#facc15',
+        'rgba(66, 32, 6, 0.94)',
+      );
+      banner.position.set(0, 3.25, JUDGE_Z - 0.3);
+      endingPropsGroup.add(banner);
+
+      const confettiColors = [0xfacc15, 0xfef08a, 0xf43f5e, 0x38bdf8, 0xffffff];
+      const count = getOptions().reducedMotion ? 16 : 42;
+      for (let i = 0; i < count; i++) {
+        const mesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.18, 0.1),
+          new THREE.MeshBasicMaterial({
+            color: confettiColors[i % confettiColors.length],
+            side: THREE.DoubleSide,
+          }),
+        );
+        mesh.position.set(
+          (Math.random() - 0.5) * 6.5,
+          1.0 + Math.random() * 5.2,
+          JUDGE_Z + (Math.random() - 0.5) * 4.5,
+        );
+        endingPropsGroup.add(mesh);
+        endingConfetti.push({
+          mesh,
+          speedY: 1.1 + Math.random() * 1.6,
+          spin: (Math.random() - 0.5) * 8,
+        });
+      }
+      return;
+    }
+
+    if (ending.id === 'space-table-flip') {
+      // ED3: 星空・成層圏でオフィス備品とデスクが無重力浮遊回転＆宇宙へ飛び上がる
+      activeFinishCamPos.set(1.2, 2.4, 5.4);
+      activeFinishCamLook.set(0, 1.8, -0.5);
+      floor.visible = false;
+      aisleCarpet.visible = false;
+      gridHelper.visible = false;
+      for (const unit of corridorUnits) unit.visible = false;
+
+      // 星空パーティクル
+      const starCount = 180;
+      const starPos = new Float32Array(starCount * 3);
+      for (let i = 0; i < starCount; i++) {
+        starPos[i * 3] = (Math.random() - 0.5) * 38;
+        starPos[i * 3 + 1] = (Math.random() - 0.3) * 24;
+        starPos[i * 3 + 2] = -4 - Math.random() * 34;
+      }
+      const starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+      const stars = new THREE.Points(
+        starGeo,
+        new THREE.PointsMaterial({ color: 0xe0f2fe, size: 0.16 }),
+      );
+      endingPropsGroup.add(stars);
+
+      // 地球の青い水平線
+      const earth = new THREE.Mesh(
+        new THREE.SphereGeometry(14, 28, 20),
+        new THREE.MeshStandardMaterial({
+          color: 0x0284c7,
+          emissive: 0x0369a1,
+          emissiveIntensity: 0.55,
+          roughness: 0.6,
+        }),
+      );
+      earth.position.set(0, -15.2, -9);
+      endingPropsGroup.add(earth);
+
+      // 無重力浮遊するオフィス備品（デスク・椅子・PC）
+      const floatKinds: OfficeTargetSpec[] = [
+        TARGET_TIERS[3][1],
+        TARGET_TIERS[3][0],
+        TARGET_TIERS[2][0],
+        TARGET_TIERS[1][0],
+        TARGET_TIERS[4][1],
+      ];
+      floatKinds.forEach((spec, idx) => {
+        const built = buildOfficeMesh3D(spec, false);
+        built.lockRing.visible = false;
+        built.body.scale.setScalar(0.62);
+        const angle = (idx / floatKinds.length) * Math.PI * 2;
+        const baseY = 1.6 + (idx % 3) * 0.75;
+        built.body.position.set(Math.cos(angle) * 2.9, baseY, -1.6 + Math.sin(angle) * 1.8);
+        endingPropsGroup.add(built.body);
+        endingSpaceFloaters.push({
+          mesh: built.body,
+          baseY,
+          phase: idx * 1.3,
+          spinX: 0.6 + idx * 0.18,
+          spinY: 0.8 + idx * 0.15,
+        });
+      });
+
+      const banner = createEndingBannerSprite(
+        '🚀 宇宙ちゃぶ台返し!!',
+        '成層圏で無重力定時退社',
+        '#38bdf8',
+        'rgba(2, 6, 23, 0.92)',
+      );
+      banner.position.set(0, 3.65, -0.5);
+      endingPropsGroup.add(banner);
+      return;
+    }
+
+    if (ending.id === 'iron-mental-promotion') {
+      // ED4（隠し）: 無傷のオフィスでスポットライト＆深々お辞儀＋「表彰状：鋼のメンタル」「明日の業務量×200%」
+      activeFinishCamPos.set(0.25, 2.05, 4.4);
+      activeFinishCamLook.set(0, 1.4, 0.2);
+
+      const spotCone = new THREE.Mesh(
+        new THREE.ConeGeometry(2.1, 8.2, 24, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: 0xe0f2fe,
+          transparent: true,
+          opacity: 0.18,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      spotCone.position.set(0, 4.1, JUDGE_Z);
+      endingPropsGroup.add(spotCone);
+
+      const plaque = createEndingBannerSprite(
+        '🏅 表彰状：鋼のメンタル',
+        '📈 明日の業務量 ×200% 決定！',
+        '#34d399',
+        'rgba(6, 78, 59, 0.92)',
+      );
+      plaque.position.set(0, 3.1, JUDGE_Z - 0.2);
+      endingPropsGroup.add(plaque);
+      return;
+    }
+
+    // ED5: 始末書1000枚 — 赤青パトランプ警告灯＋デスクに座らされ周囲に始末書タワー
+    activeFinishCamPos.set(2.2, 2.25, -2.55);
+    activeFinishCamLook.set(0, 1.15, 0.4);
+    introDeskGroup.visible = true;
+    introDeskGroup.position.set(0, 0, JUDGE_Z);
+    for (const b of stressBubbles) b.visible = false;
+    introChairGroup.visible = true;
+    introChairGroup.position.set(0, 0, JUDGE_Z + 0.08);
+    introChairGroup.rotation.set(0, 0, 0);
+
+    endingWarnRed = new THREE.PointLight(0xff1e42, 4.5, 20);
+    endingWarnRed.position.set(-2.8, 3.4, 0.4);
+    endingPropsGroup.add(endingWarnRed);
+
+    endingWarnBlue = new THREE.PointLight(0x2563eb, 4.5, 20);
+    endingWarnBlue.position.set(2.8, 3.4, 0.4);
+    endingPropsGroup.add(endingWarnBlue);
+
+    // 周囲にそびえ立つ始末書タワー6本
+    const paperMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
+    const bandMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xb91c1c,
+      emissiveIntensity: 0.5,
+    });
+    const towerSpots: Array<[number, number, number]> = [
+      [-1.15, -0.55, 1.85],
+      [1.15, -0.55, 2.15],
+      [-0.78, 0.45, 1.45],
+      [0.82, 0.42, 1.65],
+      [-0.28, -1.2, 2.3],
+      [0.42, -1.15, 2.0],
+    ];
+    for (const [tx, tz, height] of towerSpots) {
+      const stack = new THREE.Mesh(new THREE.BoxGeometry(0.46, height, 0.36), paperMat);
+      stack.position.set(tx, height / 2, JUDGE_Z + tz);
+      stack.rotation.y = (tx + tz) * 0.4;
+      endingPropsGroup.add(stack);
+
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 0.38), bandMat);
+      band.position.set(tx, height * 0.68, JUDGE_Z + tz);
+      band.rotation.y = stack.rotation.y;
+      endingPropsGroup.add(band);
+    }
+
+    const banner = createEndingBannerSprite(
+      '🚨 始末書 1,000枚 確定…',
+      '中途半端に暴れて即・残業ループ',
+      '#f43f5e',
+      'rgba(69, 10, 10, 0.94)',
+    );
+    banner.position.set(0, 2.95, JUDGE_Z - 0.35);
+    endingPropsGroup.add(banner);
+  };
 
   const applySeatedPose = (now: number) => {
     salaryman.root.position.set(0, -0.18, JUDGE_Z);
@@ -1245,15 +1672,56 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const clearFinishTimers = () => {
     for (const id of finishTimeouts) window.clearTimeout(id);
     finishTimeouts = [];
+    if (flipCutinTimeout) {
+      window.clearTimeout(flipCutinTimeout);
+      flipCutinTimeout = 0;
+    }
   };
 
   const clearNotesAndFx = () => {
     for (const n of notes) scene.remove(n.group);
     notes = [];
+    for (const lt of launchedTargets) scene.remove(lt.group);
+    launchedTargets = [];
     for (const d of debrisList) scene.remove(d.mesh);
     debrisList = [];
     for (const s of shockwaves) scene.remove(s.mesh);
     shockwaves = [];
+    trailPoints = [];
+    trailCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  };
+
+  const pushTrailPoint = (x: number, y: number, color: string, width = 10) => {
+    if (getOptions().reducedMotion) return;
+    trailPoints.push({
+      x,
+      y,
+      lifeMs: 0,
+      maxLifeMs: 240,
+      color,
+      width,
+    });
+    if (trailPoints.length > 48) {
+      trailPoints.splice(0, trailPoints.length - 48);
+    }
+  };
+
+  const showTableFlipCutin = () => {
+    flipCutinEl.classList.remove('osb3d-hidden');
+    if (flipCutinTimeout) window.clearTimeout(flipCutinTimeout);
+    if (!getOptions().reducedMotion) {
+      flipCutinEl.animate(
+        [
+          { transform: 'translateX(-50%) scale(1.35) rotate(-4deg)', opacity: 0.2 },
+          { transform: 'translateX(-50%) scale(1) rotate(-2deg)', opacity: 1 },
+        ],
+        { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      );
+    }
+    flipCutinTimeout = window.setTimeout(() => {
+      flipCutinEl.classList.add('osb3d-hidden');
+      flipCutinTimeout = 0;
+    }, 620);
   };
 
   const spawnShockwave3D = (
@@ -1516,6 +1984,14 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         perfects,
         goods,
         misses,
+        destroyedCount,
+        maxTierDestroyed,
+        tableFlips,
+        inputMode,
+        endingId: currentEnding?.id ?? null,
+        endingTitle: currentEnding?.fullTitle ?? null,
+        unlockedEndingsCount: saveData.unlockedEndings.length,
+        unlockedEndings: [...saveData.unlockedEndings],
         feverGauge,
         feverActive,
         feverCount,
@@ -1569,6 +2045,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     feverRemainingMs = FEVER_DURATION_MS;
     feverCount += 1;
     feverBannerEl.classList.remove('osb3d-hidden');
+    bottomHintEl.textContent = '🔥 長押しグリグリで両側連続なぎ払い！↑上ドラッグでちゃぶ台返し！';
     salaryman.feverAura.visible = true;
     sound.playFeverTrigger();
     triggerHaptic([30, 30, 60]);
@@ -1591,7 +2068,17 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     judgeEl.style.opacity = '0.95';
   };
 
-  const trySmash = () => {
+  interface SmashAction {
+    kind: 'swipe' | 'table-flip' | 'fever-scrub';
+    dir: -1 | 0 | 1;
+    speed: number;
+    mode: InputMode;
+    silentMiss?: boolean;
+  }
+
+  const trySmash = (action: SmashAction) => {
+    inputMode = action.mode;
+
     let nearest: BeatNote3D | null = null;
     let nearestAbsDelta = Number.POSITIVE_INFINITY;
 
@@ -1605,82 +2092,180 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     }
 
     const perfectWindow = feverActive ? FEVER_PERFECT_WINDOW_MS : PERFECT_WINDOW_MS;
+    const hitWindow =
+      action.kind === 'fever-scrub'
+        ? FEVER_SCRUB_WINDOW_MS
+        : action.kind === 'table-flip'
+          ? TABLE_FLIP_WINDOW_MS
+          : GOOD_WINDOW_MS;
 
-    if (!nearest || nearestAbsDelta > GOOD_WINDOW_MS) {
-      registerMiss('空振り MISS');
-      syncHudAndState();
+    if (!nearest || nearestAbsDelta > hitWindow) {
+      if (!action.silentMiss) {
+        registerMiss('空振り MISS');
+        syncHudAndState();
+      }
       return;
     }
 
-    const isPerfect = nearestAbsDelta <= perfectWindow;
+    const isTableFlip = action.kind === 'table-flip';
+    const isPerfect = nearestAbsDelta <= perfectWindow || isTableFlip;
     const hitPos = nearest.group.position.clone();
     const spec = nearest.spec;
     const side = nearest.side;
 
+    // 払った方向（dir=0のキーボードSpace等は対象サイドに自動合わせ）
+    const launchDir: -1 | 1 = action.dir === 0 ? side : action.dir;
+    const directionMatch = action.dir !== 0 && action.dir === side;
+    const speedFactor = Math.max(0.7, Math.min(2.4, action.speed));
+
     nearest.resolved = true;
+    // 3D本体をシーンへ切り出して、払った方向／天井方向へ物理吹っ飛びさせる！
+    const flyingBody = nearest.bodyGroup;
+    nearest.group.remove(flyingBody);
+    flyingBody.position.copy(hitPos);
+    scene.add(flyingBody);
     scene.remove(nearest.group);
     notes = notes.filter((n) => n.id !== nearest!.id);
 
+    if (isTableFlip) {
+      launchedTargets.push({
+        group: flyingBody,
+        vel: new THREE.Vector3(
+          (Math.random() - 0.5) * 3.2,
+          15.5 + speedFactor * 4.2,
+          -4.5,
+        ),
+        spin: new THREE.Vector3(-15, (Math.random() - 0.5) * 10, side * 8),
+        lifeMs: 0,
+        maxLifeMs: 340,
+        primaryColor: spec.primaryColor,
+        accentColor: 0xfacc15,
+        isTableFlip: true,
+      });
+    } else {
+      launchedTargets.push({
+        group: flyingBody,
+        vel: new THREE.Vector3(
+          launchDir * (14.5 + speedFactor * 7.5),
+          4.2 + speedFactor * 2.1,
+          -2.8,
+        ),
+        spin: new THREE.Vector3(
+          (Math.random() - 0.5) * 9,
+          launchDir * 12,
+          -launchDir * 14,
+        ),
+        lifeMs: 0,
+        maxLifeMs: 220,
+        primaryColor: spec.primaryColor,
+        accentColor: feverActive ? 0xfacc15 : spec.accentColor,
+        isTableFlip: false,
+      });
+    }
+
     combo += 1;
+    destroyedCount += 1;
+    if (spec.tier > maxTierDestroyed) maxTierDestroyed = spec.tier;
     if (combo > maxCombo) maxCombo = combo;
     if (isPerfect) perfects += 1;
     else goods += 1;
+    if (isTableFlip) tableFlips += 1;
 
     const judgeMult = isPerfect ? 2 : 1;
     const comboMult = 1 + Math.min(combo, 30) * 0.08;
     const feverMult = feverActive ? 2.5 : 1;
-    const gainedYen = Math.round(spec.baseYen * judgeMult * comboMult * feverMult);
+    const isHeavyProp = spec.tier >= 2;
+    const actionMult = isTableFlip
+      ? isHeavyProp || feverActive
+        ? 1.75
+        : 1.45
+      : directionMatch
+        ? 1.2
+        : 1.0;
+    const gainedYen = Math.round(
+      spec.baseYen * judgeMult * comboMult * feverMult * actionMult,
+    );
     score += gainedYen;
 
     if (!feverActive) {
-      feverGauge = Math.min(100, feverGauge + (isPerfect ? 14 : 7));
+      feverGauge = Math.min(
+        100,
+        feverGauge + (isTableFlip ? 18 : isPerfect ? 14 : 8),
+      );
       if (feverGauge >= 100) activateFever();
     }
 
-    sound.playOfficeSmash(spec.tier, combo, isPerfect, feverActive);
-    triggerHaptic(isPerfect ? 16 : 8);
+    if (isTableFlip) {
+      sound.playTableFlip(feverActive);
+      triggerHaptic([18, 20, 28]);
+      showTableFlipCutin();
+      tableFlipAnimMs = 300;
+      smashSwingMs = 0;
+    } else {
+      sound.playOfficeSmash(spec.tier, combo, isPerfect, feverActive);
+      triggerHaptic(isPerfect ? 16 : 8);
+      smashSwingSide = launchDir;
+      smashSwingMs = 220;
+      salaryman.smashArc.rotation.z =
+        launchDir === -1 ? Math.PI * 0.55 : -Math.PI * 0.35;
+      (salaryman.smashArc.material as THREE.MeshBasicMaterial).color.setHex(
+        feverActive ? 0xfacc15 : directionMatch ? 0xf43f5e : 0x38bdf8,
+      );
+      (salaryman.smashArc.material as THREE.MeshBasicMaterial).opacity = 0.92;
+    }
 
-    // 主人公がその方向（左または右）へ豪快な横殴りパンチ＆スイング軌道！
-    smashSwingSide = side;
-    smashSwingMs = 220;
-    salaryman.smashArc.rotation.z = side === -1 ? Math.PI * 0.55 : -Math.PI * 0.35;
-    (salaryman.smashArc.material as THREE.MeshBasicMaterial).color.setHex(
-      feverActive ? 0xfacc15 : isPerfect ? 0xf43f5e : 0x38bdf8,
-    );
-    (salaryman.smashArc.material as THREE.MeshBasicMaterial).opacity = 0.9;
-
-    // 3D破片粉砕（横殴り方向へさらに豪快に吹っ飛ぶ！）
+    // 初撃の破片＆ショックウェーブ
     spawnShatterDebris3D(
       hitPos.x,
       hitPos.y,
       hitPos.z,
       spec.primaryColor,
-      feverActive ? 0xfacc15 : spec.accentColor,
-      feverActive ? 22 : isPerfect ? 18 : 12,
-      feverActive || isPerfect,
-      side,
+      feverActive || isTableFlip ? 0xfacc15 : spec.accentColor,
+      isTableFlip ? 22 : feverActive ? 18 : isPerfect ? 14 : 10,
+      feverActive || isPerfect || isTableFlip,
+      isTableFlip ? 0 : launchDir * (1 + speedFactor * 0.45),
     );
     spawnShockwave3D(
       hitPos.x,
       0.16,
       hitPos.z,
-      feverActive ? 0xfacc15 : isPerfect ? 0xf43f5e : spec.accentColor,
-      feverActive ? 4.2 : isPerfect ? 3.4 : 2.5,
+      isTableFlip
+        ? 0xfacc15
+        : feverActive
+          ? 0xfacc15
+          : isPerfect
+            ? 0xf43f5e
+            : spec.accentColor,
+      isTableFlip ? 4.8 : feverActive ? 4.2 : isPerfect ? 3.4 : 2.5,
     );
 
     if (!getOptions().reducedMotion) {
-      camShakeMs = feverActive ? 150 : isPerfect ? 110 : 70;
-      camShakeIntensity = feverActive ? 0.2 : isPerfect ? 0.13 : 0.07;
-      fovPunch = feverActive ? 5.5 : isPerfect ? 3.8 : 2.0;
-      judgePulseScale = 1.28;
+      camShakeMs = isTableFlip ? 210 : feverActive ? 150 : isPerfect ? 110 : 70;
+      camShakeIntensity = isTableFlip ? 0.24 : feverActive ? 0.2 : isPerfect ? 0.13 : 0.07;
+      fovPunch = isTableFlip ? 6.8 : feverActive ? 5.5 : isPerfect ? 3.8 : 2.0;
+      judgePulseScale = isTableFlip ? 1.42 : 1.28;
     }
 
-    const labelText = feverActive
-      ? '🔥 FEVER SMASH!!'
-      : isPerfect
-        ? 'PERFECT!! ×2'
-        : 'GOOD!';
-    const colorHex = feverActive ? '#fef08a' : isPerfect ? '#fb7185' : '#38bdf8';
+    const labelText = isTableFlip
+      ? '💥 ちゃぶ台返し!! ×1.7'
+      : action.kind === 'fever-scrub'
+        ? '🔥 連続なぎ払い!!'
+        : directionMatch && isPerfect
+          ? '⚡ SUPER SMASH! ×1.2'
+          : feverActive
+            ? '🔥 FEVER SMASH!!'
+            : isPerfect
+              ? 'PERFECT!! ×2'
+              : 'GOOD!';
+    const colorHex = isTableFlip
+      ? '#facc15'
+      : directionMatch
+        ? '#f472b6'
+        : feverActive
+          ? '#fef08a'
+          : isPerfect
+            ? '#fb7185'
+            : '#38bdf8';
     playHitFeedback150ms(labelText, colorHex, gainedYen, isPerfect);
 
     if (combo >= 5 && combo % 5 === 0) {
@@ -1695,7 +2280,9 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     subPhase = 'gameover';
     cleared = true;
     gameOverAtMs = performance.now();
+    hudEl.classList.add('osb3d-hidden');
     feverBannerEl.classList.add('osb3d-hidden');
+    flipCutinEl.classList.add('osb3d-hidden');
     centerFxEl.classList.add('osb3d-hidden');
     bottomHintEl.classList.add('osb3d-hidden');
     salaryman.feverAura.visible = false;
@@ -1703,10 +2290,28 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
     for (const n of notes) scene.remove(n.group);
     notes = [];
+    for (const lt of launchedTargets) scene.remove(lt.group);
+    launchedTargets = [];
 
     const rate = getDestructionRate();
     const titleName = getTitleForYen(score);
     const isNewBest = score > saveData.bestYen;
+
+    // 全5種エンディング分岐判定＆図鑑永続保存
+    const ending = determineOfficeEnding({
+      score,
+      destructionRate: rate,
+      maxCombo,
+      destroyedCount,
+      tableFlips,
+      feverCount,
+      maxTierDestroyed,
+    });
+    currentEnding = ending;
+    const newlyUnlocked = !saveData.unlockedEndings.includes(ending.id);
+    if (newlyUnlocked) {
+      saveData.unlockedEndings = [...saveData.unlockedEndings, ending.id];
+    }
 
     saveData.plays += 1;
     saveData.totalDestroyedYen += score;
@@ -1715,29 +2320,40 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     writeGameSave(GAME_ID, SAVE_VERSION, saveData);
     refreshTitleBest();
 
-    overHeadingEl.textContent =
-      rate >= 100 ? '💥 オフィス完全壊滅!!' : '🎉 定時退社完了!!';
+    // エンディング専用3Dシーン構築
+    setupEndingScene3D(ending);
+
+    endingPillEl.textContent = `${ending.icon} ${ending.fullTitle}${newlyUnlocked ? ' ✨NEW!' : ''}`;
+    endingPillEl.style.borderColor = ending.accentHex;
+    endingPillEl.style.color = ending.accentHex;
+    overHeadingEl.textContent = ending.headline;
+    endingStoryEl.textContent = ending.story;
     overYenEl.textContent = formatYen(score);
     overTitleBadgeEl.textContent = `称号：${titleName}`;
     overStatsEl.innerHTML = [
-      `オフィス壊滅率：<strong>${rate}%</strong>${isNewBest ? ' ✨NEW BEST!' : ''}`,
-      `最大コンボ：<strong>${maxCombo}</strong>　PERFECT：${perfects} / GOOD：${goods}`,
-      `キチゲ解放フィーバー：<strong>${feverCount}回</strong>`,
-      `累計オフィス破壊額：${formatYen(saveData.totalDestroyedYen)}`,
+      `壊滅率：<strong>${rate}%</strong>${isNewBest ? ' ✨NEW BEST!' : ''}　破壊数：<strong>${destroyedCount}件</strong>`,
+      `最大コンボ：<strong>${maxCombo}</strong>　ちゃぶ台返し：<strong>${tableFlips}回</strong>`,
+      `FEVER：<strong>${feverCount}回</strong>　累計：${formatYen(saveData.totalDestroyedYen)}`,
     ].join('<br/>');
+    resultDexEl.innerHTML = renderEndingDexHtml(
+      saveData.unlockedEndings,
+      ending.id,
+      newlyUnlocked,
+    );
 
     overOverlay.classList.remove('osb3d-hidden');
-    sound.playFinishFanfare();
+    sound.playEndingSting(ending.id);
     playFinishCelebration1300ms();
 
-    const customShareText = `【OFFICE SMASH BEAT 3D】限界社会人が30秒で3Dオフィスを${formatYen(score)}破壊！（壊滅率${rate}%・最大${maxCombo}コンボ）称号「${titleName}」 #OfficeSmashBeat #AIGameFactory`;
+    const unlockedCount = saveData.unlockedEndings.length;
+    const customShareText = `【OFFICE SMASH BEAT 3D】${ending.icon}【${ending.code} ${ending.shortTitle}】達成！（ED図鑑 ${unlockedCount}/${OFFICE_ENDINGS.length}）30秒で3Dオフィスを${formatYen(score)}破壊・壊滅率${rate}%・ちゃぶ台返し${tableFlips}回！ #OfficeSmashBeat #AIGameFactory`;
 
     showShareOverlay({
       gameId: GAME_ID,
       gameTitle: 'OFFICE SMASH BEAT 3D',
       score,
       cleared: true,
-      extraText: `壊滅率${rate}%・${titleName}`,
+      extraText: `${ending.code} ${ending.shortTitle}・壊滅率${rate}%`,
       customShareText,
       onShareClick: (channel) => {
         telemetry.track('share_click', {
@@ -1745,6 +2361,8 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
           score,
           destructionRate: rate,
           titleName,
+          endingId: ending.id,
+          unlockedEndingsCount: unlockedCount,
         });
       },
     });
@@ -1759,6 +2377,10 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       maxCombo,
       perfects,
       feverCount,
+      tableFlips,
+      destroyedCount,
+      endingId: ending.id,
+      unlockedEndingsCount: unlockedCount,
       titleName,
     });
 
@@ -1774,6 +2396,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     introChairGroup.visible = false;
     hudEl.classList.remove('osb3d-hidden');
     centerFxEl.classList.remove('osb3d-hidden');
+    bottomHintEl.textContent = '👆 左右スワイプ／ドラッグで払う・↑上ドラッグでちゃぶ台返し！';
     bottomHintEl.classList.remove('osb3d-hidden');
     leftJudgePad.visible = true;
     rightJudgePad.visible = true;
@@ -1792,6 +2415,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const startRound = (isRetry: boolean) => {
     clearFinishTimers();
     clearNotesAndFx();
+    clearEndingProps();
     hideShareOverlay();
 
     if (isRetry) {
@@ -1810,6 +2434,11 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     perfects = 0;
     goods = 0;
     misses = 0;
+    destroyedCount = 0;
+    maxTierDestroyed = -1;
+    tableFlips = 0;
+    inputMode = 'idle';
+    currentEnding = null;
     feverGauge = 0;
     feverActive = false;
     feverRemainingMs = 0;
@@ -1818,6 +2447,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     nextNoteIndex = 0;
     smashSwingSide = 0;
     smashSwingMs = 0;
+    tableFlipAnimMs = 0;
 
     // イントロ開始：デスク席に座った状態から立ち上がり＆椅子蹴り飛ばし！
     applySeatedPose(introStartedAtMs);
@@ -1831,6 +2461,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     titleOverlay.classList.add('osb3d-hidden');
     overOverlay.classList.add('osb3d-hidden');
     feverBannerEl.classList.add('osb3d-hidden');
+    flipCutinEl.classList.add('osb3d-hidden');
     hudEl.classList.add('osb3d-hidden');
     centerFxEl.classList.add('osb3d-hidden');
     bottomHintEl.classList.add('osb3d-hidden');
@@ -1867,14 +2498,15 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       startRound(true);
       return;
     }
-    // イントロ中は誤ミスにせず待機
     if (subPhase === 'intro') {
       return;
     }
-    trySmash();
+    trySmash({ kind: 'swipe', dir: 0, speed: 1.2, mode: 'keyboard' });
   };
 
-  // 入力バインド
+  // ---------------------------------------------------------------------------
+  // 入力バインド（Pointer Events ドラッグ／スワイプ統一 ＋ キーボード補助）
+  // ---------------------------------------------------------------------------
   muteBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
   muteBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1894,25 +2526,191 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     handlePrimaryAction();
   });
 
+  let pointerActive = false;
+  let activePointerId = -1;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let dragLastX = 0;
+  let dragLastY = 0;
+  let dragStartMs = 0;
+  let dragTriggered = false;
+  let feverScrubDist = 0;
+
   const onStagePointerDown = (e: PointerEvent) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest('button, a')) return;
-    handlePrimaryAction();
+    sound.unlock();
+
+    if (phase === 'title' || phase === 'gameover') {
+      handlePrimaryAction();
+      return;
+    }
+    if (subPhase !== 'walking') return;
+
+    pointerActive = true;
+    activePointerId = e.pointerId;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    dragLastX = e.clientX;
+    dragLastY = e.clientY;
+    dragStartMs = performance.now();
+    dragTriggered = false;
+    feverScrubDist = 0;
+
+    try {
+      stageEl.setPointerCapture(e.pointerId);
+    } catch {
+      // synthetic pointer events may not support capture
+    }
+    pushTrailPoint(e.clientX, e.clientY, feverActive ? '#facc15' : '#38bdf8', 11);
   };
+
+  const onStagePointerMove = (e: PointerEvent) => {
+    if (!pointerActive || e.pointerId !== activePointerId) return;
+    if (subPhase !== 'walking') return;
+
+    const now = performance.now();
+    const dx = e.clientX - dragStartX;
+    const dy = e.clientY - dragStartY;
+    const stepDx = e.clientX - dragLastX;
+    const stepDy = e.clientY - dragLastY;
+    const stepDist = Math.hypot(stepDx, stepDy);
+
+    const isUpwardIntent = dy < -18 && Math.abs(dy) > Math.abs(dx);
+    const trailColor = feverActive
+      ? '#facc15'
+      : isUpwardIntent
+        ? '#fb923c'
+        : stepDx >= 0
+          ? '#f43f5e'
+          : '#38bdf8';
+    pushTrailPoint(e.clientX, e.clientY, trailColor, feverActive ? 14 : 11);
+
+    // 1. 上フリック／上ドラッグ（ちゃぶ台返し！）
+    if (
+      !dragTriggered &&
+      dy <= TABLE_FLIP_MIN_DY &&
+      Math.abs(dy) > Math.abs(dx) * 1.1
+    ) {
+      const speed = Math.hypot(dx, dy) / Math.max(16, now - dragStartMs);
+      trySmash({
+        kind: 'table-flip',
+        dir: 0,
+        speed,
+        mode: 'table-flip',
+      });
+      if (feverActive) {
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        dragStartMs = now;
+      } else {
+        dragTriggered = true;
+      }
+      dragLastX = e.clientX;
+      dragLastY = e.clientY;
+      return;
+    }
+
+    // 2. FEVER 中の長押しグリグリ連続なぎ払い
+    if (feverActive) {
+      feverScrubDist += stepDist;
+      if (feverScrubDist >= FEVER_SCRUB_STEP_PX) {
+        feverScrubDist = 0;
+        const dir: -1 | 1 = stepDx >= 0 ? 1 : -1;
+        const speed = Math.max(1.2, stepDist / 12);
+        trySmash({
+          kind: 'fever-scrub',
+          dir,
+          speed,
+          mode: 'fever-scrub',
+          silentMiss: true,
+        });
+      }
+      dragLastX = e.clientX;
+      dragLastY = e.clientY;
+      return;
+    }
+
+    // 3. 左右スワイプ／横ドラッグ（なぎ払いスマッシュ）
+    if (!dragTriggered && Math.abs(dx) >= SWIPE_MIN_PX && Math.abs(dx) >= Math.abs(dy) * 0.85) {
+      const dir: -1 | 1 = dx > 0 ? 1 : -1;
+      const speed = Math.abs(dx) / Math.max(16, now - dragStartMs);
+      trySmash({
+        kind: 'swipe',
+        dir,
+        speed,
+        mode: 'swipe',
+      });
+      dragTriggered = true;
+    }
+
+    dragLastX = e.clientX;
+    dragLastY = e.clientY;
+  };
+
+  const onStagePointerUp = (e: PointerEvent) => {
+    if (!pointerActive || e.pointerId !== activePointerId) return;
+    pointerActive = false;
+    activePointerId = -1;
+    try {
+      if (stageEl.hasPointerCapture(e.pointerId)) {
+        stageEl.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // noop
+    }
+
+    if (subPhase !== 'walking' || dragTriggered || feverActive) return;
+
+    const now = performance.now();
+    const dx = e.clientX - dragStartX;
+    const dy = e.clientY - dragStartY;
+    if (dy <= TABLE_FLIP_MIN_DY + 4 && Math.abs(dy) > Math.abs(dx) * 1.1) {
+      const speed = Math.hypot(dx, dy) / Math.max(16, now - dragStartMs);
+      trySmash({ kind: 'table-flip', dir: 0, speed, mode: 'table-flip' });
+    } else if (Math.abs(dx) >= SWIPE_MIN_PX - 4) {
+      const dir: -1 | 1 = dx > 0 ? 1 : -1;
+      const speed = Math.abs(dx) / Math.max(16, now - dragStartMs);
+      trySmash({ kind: 'swipe', dir, speed, mode: 'swipe' });
+    } else {
+      // 短いタップのみ：ミスにせずスワイプ操作を案内
+      judgeEl.textContent = '👆 左右スワイプ / ↑上ドラッグで破壊！';
+      judgeEl.style.color = '#7dd3fc';
+      judgeEl.style.opacity = '0.95';
+    }
+  };
+
   stageEl.addEventListener('pointerdown', onStagePointerDown);
+  stageEl.addEventListener('pointermove', onStagePointerMove);
+  stageEl.addEventListener('pointerup', onStagePointerUp);
+  stageEl.addEventListener('pointercancel', onStagePointerUp);
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.repeat) return;
+    if (
+      document.getElementById('agf-guide-modal') ||
+      document.getElementById('agf-options-modal') ||
+      document.getElementById('agf-leaderboard-modal')
+    ) {
+      return;
+    }
+
     if (e.code === 'Space' || e.code === 'Enter') {
-      if (e.repeat) return;
-      if (
-        document.getElementById('agf-guide-modal') ||
-        document.getElementById('agf-options-modal') ||
-        document.getElementById('agf-leaderboard-modal')
-      ) {
-        return;
-      }
       e.preventDefault();
       handlePrimaryAction();
+      return;
+    }
+    if (subPhase !== 'walking') return;
+    sound.unlock();
+    if (e.code === 'ArrowLeft') {
+      e.preventDefault();
+      trySmash({ kind: 'swipe', dir: -1, speed: 1.4, mode: 'keyboard' });
+    } else if (e.code === 'ArrowRight') {
+      e.preventDefault();
+      trySmash({ kind: 'swipe', dir: 1, speed: 1.4, mode: 'keyboard' });
+    } else if (e.code === 'ArrowUp') {
+      e.preventDefault();
+      trySmash({ kind: 'table-flip', dir: 0, speed: 1.6, mode: 'keyboard' });
     }
   };
   window.addEventListener('keydown', onKeyDown);
@@ -1939,6 +2737,11 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   let rafId = 0;
   const bgNormal = new THREE.Color(0x0b1024);
   const bgFever = new THREE.Color(0x2a0616);
+  const bgFire = new THREE.Color(0x2c0d04);
+  const bgGold = new THREE.Color(0x231704);
+  const bgSpace = new THREE.Color(0x020617);
+  const bgPromo = new THREE.Color(0x0e2230);
+  const bgApology = new THREE.Color(0x130816);
 
   const tick = (now: number) => {
     rafId = window.requestAnimationFrame(tick);
@@ -2014,6 +2817,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
             feverGauge = 0;
             salaryman.feverAura.visible = false;
             feverBannerEl.classList.add('osb3d-hidden');
+            bottomHintEl.textContent = '👆 左右スワイプ／ドラッグで払う・↑上ドラッグでちゃぶ台返し！';
           }
         }
 
@@ -2038,11 +2842,19 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         salaryman.pelvis.position.y = 0.85 + Math.abs(Math.sin(strideAngle)) * (feverActive ? 0.16 : 0.09);
         salaryman.tie.rotation.z = Math.sin(strideAngle) * 0.25;
 
-        if (smashSwingMs > 0) {
+        if (tableFlipAnimMs > 0) {
+          tableFlipAnimMs = Math.max(0, tableFlipAnimMs - dt);
+          const p = tableFlipAnimMs / 300;
+          // ちゃぶ台返し：腰を落として両腕を下から天井方向へ豪快に跳ね上げる！
+          salaryman.torso.rotation.set(-0.32 * p, 0, 0);
+          salaryman.leftArm.rotation.set(-2.9 * p, 0, 0.35 * p);
+          salaryman.rightArm.rotation.set(-2.9 * p, 0, -0.35 * p);
+          (salaryman.smashArc.material as THREE.MeshBasicMaterial).opacity = 0;
+        } else if (smashSwingMs > 0) {
           smashSwingMs = Math.max(0, smashSwingMs - dt);
           const p = smashSwingMs / 220;
           // 対象のある左右方向へ豪快に体をひねって横殴り！
-          salaryman.torso.rotation.y = smashSwingSide * -0.95 * p;
+          salaryman.torso.rotation.set(0, smashSwingSide * -0.95 * p, 0);
           if (smashSwingSide === -1) {
             salaryman.leftArm.rotation.set(-1.35 * p, 0, 1.35 * p);
             salaryman.rightArm.rotation.set(0.3, 0, -0.2);
@@ -2052,6 +2864,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
           }
           (salaryman.smashArc.material as THREE.MeshBasicMaterial).opacity = p * 0.88;
         } else {
+          salaryman.torso.rotation.x *= 0.82;
           salaryman.torso.rotation.y *= 0.82;
           salaryman.leftArm.rotation.set(-Math.sin(strideAngle) * swingAmp * 0.8, 0, 0.16);
           salaryman.rightArm.rotation.set(Math.sin(strideAngle) * swingAmp * 0.8, 0, -0.16);
@@ -2109,25 +2922,102 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       }
     }
 
-    // 4. 30秒完走：爆発を背に定時退社ガッツポーズ！
+    // 4. 30秒完走：全5種エンディング別の専用3Dオチ演出！
     if (subPhase === 'gameover') {
-      salaryman.root.position.set(0, 0, JUDGE_Z);
-      salaryman.root.rotation.y += (0.28 - salaryman.root.rotation.y) * 0.12; // カメラ側へ振り返ってキメる
-      salaryman.pelvis.position.y = 0.85 + Math.abs(Math.sin(now * 0.005)) * 0.06;
-      salaryman.torso.rotation.set(0, 0, 0);
-      salaryman.leftLeg.rotation.set(0, 0, 0.08);
-      salaryman.rightLeg.rotation.set(0, 0, -0.08);
-      // 両手を高く掲げる定時退社ガッツポーズ
-      salaryman.leftArm.rotation.set(-2.65, 0, 0.32);
-      salaryman.rightArm.rotation.set(-2.65, 0, -0.32);
+      const edId = currentEnding?.id ?? 'legendary-clockout';
+      if (edId === 'legendary-clockout') {
+        // ED1: 燃えるオフィスを背に振り返らずガッツポーズで18:00定時退社
+        salaryman.root.position.set(0, 0, JUDGE_Z);
+        salaryman.root.rotation.y += (Math.PI - 0.45 - salaryman.root.rotation.y) * 0.12;
+        salaryman.pelvis.position.y = 0.85 + Math.abs(Math.sin(now * 0.005)) * 0.05;
+        salaryman.torso.rotation.set(0, 0, 0);
+        salaryman.head.rotation.set(0, 0, 0);
+        salaryman.leftLeg.rotation.set(0, 0, 0.08);
+        salaryman.rightLeg.rotation.set(0, 0, -0.08);
+        salaryman.leftArm.rotation.set(0.1, 0, 0.22);
+        salaryman.rightArm.rotation.set(-2.75, 0, -0.25);
+      } else if (edId === 'new-ceo') {
+        // ED2: 黄金の光と紙吹雪の中、堂々の王者仁王立ち
+        salaryman.root.position.set(0, 0, JUDGE_Z);
+        salaryman.root.rotation.y += (0 - salaryman.root.rotation.y) * 0.12;
+        salaryman.pelvis.position.y = 0.85 + Math.abs(Math.sin(now * 0.004)) * 0.04;
+        salaryman.torso.rotation.set(-0.08, 0, 0);
+        salaryman.head.rotation.set(-0.08, 0, 0);
+        salaryman.leftLeg.rotation.set(0, 0, 0.16);
+        salaryman.rightLeg.rotation.set(0, 0, -0.16);
+        salaryman.leftArm.rotation.set(-2.5, 0, 0.42);
+        salaryman.rightArm.rotation.set(-2.5, 0, -0.42);
+        for (const c of endingConfetti) {
+          c.mesh.position.y -= c.speedY * sec;
+          c.mesh.rotation.x += c.spin * sec;
+          c.mesh.rotation.y += c.spin * 0.8 * sec;
+          if (c.mesh.position.y < 0.2) c.mesh.position.y = 5.6;
+        }
+      } else if (edId === 'space-table-flip') {
+        // ED3: 無重力成層圏で宙に浮きながら歓喜のポーズ
+        salaryman.root.position.set(0, 0.55 + Math.sin(now * 0.0028) * 0.28, JUDGE_Z);
+        salaryman.root.rotation.y += sec * 0.65;
+        salaryman.pelvis.position.y = 0.85;
+        salaryman.torso.rotation.set(-0.18, 0, Math.sin(now * 0.002) * 0.12);
+        salaryman.head.rotation.set(-0.1, 0, 0);
+        salaryman.leftLeg.rotation.set(0.32, 0, 0.22);
+        salaryman.rightLeg.rotation.set(-0.22, 0, -0.22);
+        salaryman.leftArm.rotation.set(-2.45, 0, 0.65);
+        salaryman.rightArm.rotation.set(-2.45, 0, -0.65);
+        for (const f of endingSpaceFloaters) {
+          f.mesh.position.y = f.baseY + Math.sin(now * 0.0018 + f.phase) * 0.35;
+          f.mesh.rotation.x += f.spinX * sec;
+          f.mesh.rotation.y += f.spinY * sec;
+        }
+      } else if (edId === 'iron-mental-promotion') {
+        // ED4（隠し）: スポットライト下で深々とお辞儀
+        salaryman.root.position.set(0, 0, JUDGE_Z);
+        salaryman.root.rotation.y += (0 - salaryman.root.rotation.y) * 0.12;
+        salaryman.pelvis.position.y = 0.85;
+        salaryman.torso.rotation.set(0.68 + Math.sin(now * 0.002) * 0.04, 0, 0);
+        salaryman.head.rotation.set(0.35, 0, 0);
+        salaryman.leftLeg.rotation.set(0, 0, 0);
+        salaryman.rightLeg.rotation.set(0, 0, 0);
+        salaryman.leftArm.rotation.set(0.25, 0, 0.08);
+        salaryman.rightArm.rotation.set(0.25, 0, -0.08);
+      } else {
+        // ED5: 始末書1000枚 — 再びデスクに座らされうなだれる＋赤青警告ライト点滅
+        salaryman.root.position.set(0, -0.18, JUDGE_Z);
+        salaryman.root.rotation.set(0, Math.PI, 0);
+        salaryman.pelvis.position.y = 0.72;
+        salaryman.torso.rotation.set(0.34 + Math.sin(now * 0.004) * 0.05, 0, 0);
+        salaryman.head.rotation.set(0.36, 0, 0);
+        salaryman.leftLeg.rotation.set(-1.38, 0, 0);
+        salaryman.rightLeg.rotation.set(-1.38, 0, 0);
+        salaryman.leftArm.rotation.set(-1.05, 0, 0.15);
+        salaryman.rightArm.rotation.set(-1.05, 0, -0.15);
+        if (endingWarnRed && endingWarnBlue) {
+          const flash = Math.sin(now * 0.012) > 0;
+          endingWarnRed.intensity = flash ? 6.0 : 0.4;
+          endingWarnBlue.intensity = flash ? 0.4 : 6.0;
+        }
+      }
 
-      camera.position.lerp(finishCamPos, 0.08);
-      currentCamLook.lerp(finishCamLook, 0.08);
+      camera.position.lerp(activeFinishCamPos, 0.08);
+      currentCamLook.lerp(activeFinishCamLook, 0.08);
       camera.lookAt(currentCamLook);
     }
 
-    // 3Dライト＆背景のFEVER動的カラー演出
-    const targetBg = feverActive ? bgFever : bgNormal;
+    // 3Dライト＆背景の動的カラー演出（FEVER / 5種ED対応）
+    const targetBg =
+      subPhase === 'gameover' && currentEnding
+        ? currentEnding.id === 'legendary-clockout'
+          ? bgFire
+          : currentEnding.id === 'new-ceo'
+            ? bgGold
+            : currentEnding.id === 'space-table-flip'
+              ? bgSpace
+              : currentEnding.id === 'iron-mental-promotion'
+                ? bgPromo
+                : bgApology
+        : feverActive
+          ? bgFever
+          : bgNormal;
     (scene.background as THREE.Color).lerp(targetBg, 0.08);
     if (scene.fog instanceof THREE.FogExp2) {
       scene.fog.color.lerp(targetBg, 0.08);
@@ -2150,6 +3040,84 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     judgePulseScale += (1 - judgePulseScale) * Math.min(1, sec * 12);
     leftJudgePad.scale.setScalar(judgePulseScale);
     rightJudgePad.scale.setScalar(judgePulseScale);
+
+    // 物理吹っ飛び中の3Dターゲット更新（壁衝突／天井爆散）
+    for (let i = launchedTargets.length - 1; i >= 0; i--) {
+      const lt = launchedTargets[i];
+      lt.lifeMs += dt;
+      lt.vel.y -= (lt.isTableFlip ? 12 : 16) * sec;
+      lt.group.position.addScaledVector(lt.vel, sec);
+      lt.group.rotation.x += lt.spin.x * sec;
+      lt.group.rotation.y += lt.spin.y * sec;
+      lt.group.rotation.z += lt.spin.z * sec;
+
+      const hitWall = !lt.isTableFlip && Math.abs(lt.group.position.x) >= 4.4;
+      const hitCeiling = lt.isTableFlip && lt.group.position.y >= 4.6;
+      if (lt.lifeMs >= lt.maxLifeMs || hitWall || hitCeiling) {
+        const p = lt.group.position;
+        spawnShatterDebris3D(
+          p.x,
+          Math.max(0.5, p.y),
+          p.z,
+          lt.primaryColor,
+          lt.accentColor,
+          lt.isTableFlip ? 18 : 12,
+          true,
+          lt.isTableFlip ? 0 : Math.sign(lt.vel.x) * -0.4,
+        );
+        spawnShockwave3D(
+          p.x,
+          Math.max(0.3, p.y),
+          p.z,
+          lt.isTableFlip ? 0xfacc15 : lt.accentColor,
+          lt.isTableFlip ? 3.8 : 2.6,
+          360,
+        );
+        scene.remove(lt.group);
+        launchedTargets.splice(i, 1);
+      }
+    }
+
+    // ネオン斬撃スワイプ軌跡（2Dオーバーレイキャンバス）
+    trailCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    if (trailPoints.length > 0) {
+      for (let i = trailPoints.length - 1; i >= 0; i--) {
+        trailPoints[i].lifeMs += dt;
+        if (trailPoints[i].lifeMs >= trailPoints[i].maxLifeMs) {
+          trailPoints.splice(i, 1);
+        }
+      }
+      if (trailPoints.length >= 2) {
+        trailCtx.save();
+        trailCtx.lineCap = 'round';
+        trailCtx.lineJoin = 'round';
+        for (let i = 1; i < trailPoints.length; i++) {
+          const prev = trailPoints[i - 1];
+          const cur = trailPoints[i];
+          const alpha = Math.max(0, 1 - cur.lifeMs / cur.maxLifeMs);
+          trailCtx.strokeStyle = cur.color;
+          trailCtx.globalAlpha = alpha * 0.88;
+          trailCtx.lineWidth = Math.max(2, cur.width * alpha);
+          trailCtx.shadowColor = cur.color;
+          trailCtx.shadowBlur = 14;
+          trailCtx.beginPath();
+          trailCtx.moveTo(prev.x, prev.y);
+          trailCtx.lineTo(cur.x, cur.y);
+          trailCtx.stroke();
+
+          // 芯の白発光ライン
+          trailCtx.strokeStyle = '#ffffff';
+          trailCtx.globalAlpha = alpha * 0.9;
+          trailCtx.lineWidth = Math.max(1, cur.width * 0.34 * alpha);
+          trailCtx.shadowBlur = 0;
+          trailCtx.beginPath();
+          trailCtx.moveTo(prev.x, prev.y);
+          trailCtx.lineTo(cur.x, cur.y);
+          trailCtx.stroke();
+        }
+        trailCtx.restore();
+      }
+    }
 
     // 3D破片の物理シミュレーション
     for (let i = debrisList.length - 1; i >= 0; i--) {
@@ -2230,6 +3198,9 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       window.removeEventListener('resize', resize);
       window.removeEventListener('keydown', onKeyDown);
       stageEl.removeEventListener('pointerdown', onStagePointerDown);
+      stageEl.removeEventListener('pointermove', onStagePointerMove);
+      stageEl.removeEventListener('pointerup', onStagePointerUp);
+      stageEl.removeEventListener('pointercancel', onStagePointerUp);
       unbindAbandon();
       hideShareOverlay();
       renderer.dispose();

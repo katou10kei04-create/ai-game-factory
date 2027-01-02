@@ -377,7 +377,7 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     expect(errors).toEqual([]);
   });
 
-  test('OFFICE SMASH BEAT: 起動→リズム粉砕→30秒(短縮)完走→シェア表示＆保存復元→リトライが動作する', async ({
+  test('OFFICE SMASH BEAT: 起動→スワイプ＆ちゃぶ台返し破壊→ED表示＆ED図鑑保存復元→リトライが動作する', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -390,7 +390,7 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
 
     await page.goto('/?game=office-smash-beat&testMode=1');
 
-    const canvas = page.locator('canvas');
+    const canvas = page.locator('#osb3d-canvas-host canvas');
     await expect(canvas).toBeVisible();
     const box = await canvas.boundingBox();
     expect(box).not.toBeNull();
@@ -402,9 +402,10 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
         window.__GAME_STATE__?.gameId === 'office-smash-beat' &&
         window.__GAME_STATE__?.phase === 'title',
     );
+    await expect(page.locator('#osb3d-title-dex')).toContainText('ED図鑑：0 / 5');
 
-    // スタート（イントロ → 歩行フェーズへ遷移）
-    await page.mouse.click(centerX, centerY);
+    // スタート（ボタン通常クリック → イントロ → 歩行フェーズへ遷移）
+    await page.locator('#osb3d-start-btn').click();
     await page.waitForFunction(
       () =>
         window.__GAME_STATE__?.phase === 'playing' &&
@@ -412,15 +413,46 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
       { timeout: 5_000 },
     );
 
-    // 横切るノートがジャッジ付近に来るのを待って粉砕
+    // 1発目：横切るノートがジャッジ付近に来るのを待って左右ドラッグでなぎ払い
     await page.waitForFunction(
       () => Math.abs((window.__GAME_STATE__?.custom?.nearestNoteDeltaMs as number) ?? 9999) <= 180,
       { timeout: 5_000 },
     );
-    await page.mouse.click(centerX, centerY);
+    const firstSide = await page.evaluate(
+      () => ((window.__GAME_STATE__?.custom?.nearestNoteSide as number) ?? 1),
+    );
+    await page.mouse.move(centerX, centerY);
+    await page.mouse.down();
+    await page.mouse.move(centerX + firstSide * 90, centerY, { steps: 6 });
+    await page.mouse.up();
+
     await page.waitForFunction(() => (window.__GAME_STATE__?.score ?? 0) > 0, {
       timeout: 3_000,
     });
+    const modeAfterSwipe = await page.evaluate(
+      () => window.__GAME_STATE__?.custom?.inputMode,
+    );
+    expect(modeAfterSwipe).toBe('swipe');
+
+    // 2発目：上ドラッグでちゃぶ台返しを発動
+    const firstHitId = await page.evaluate(
+      () => window.__GAME_STATE__?.custom?.nearestNoteId,
+    );
+    await page.waitForFunction(
+      (prevId) =>
+        window.__GAME_STATE__?.phase === 'gameover' ||
+        (window.__GAME_STATE__?.custom?.nearestNoteId !== prevId &&
+          Math.abs((window.__GAME_STATE__?.custom?.nearestNoteDeltaMs as number) ?? 9999) <= 210),
+      firstHitId,
+      { timeout: 4_000 },
+    );
+    const phaseBeforeFlip = await page.evaluate(() => window.__GAME_STATE__?.phase);
+    if (phaseBeforeFlip === 'playing') {
+      await page.mouse.move(centerX, centerY + 60);
+      await page.mouse.down();
+      await page.mouse.move(centerX, centerY - 60, { steps: 6 });
+      await page.mouse.up();
+    }
 
     // 2.5秒短縮クリアを待機
     await page.waitForFunction(
@@ -430,10 +462,19 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
       { timeout: 8_000 },
     );
 
+    const endState = await page.evaluate(() => window.__GAME_STATE__?.custom ?? {});
+    expect(typeof endState.endingId).toBe('string');
+    expect(typeof endState.endingTitle).toBe('string');
+    expect((endState.unlockedEndingsCount as number) ?? 0).toBeGreaterThanOrEqual(1);
+    await expect(page.locator('#osb3d-ending-pill')).toBeVisible();
+    await expect(page.locator('#osb3d-result-dex')).toContainText('ED図鑑：1 / 5');
     await expect(page.locator('#agf-share-overlay')).toBeVisible();
 
-    // リトライ確認
-    await page.mouse.click(centerX, centerY);
+    const xHref = await page.locator('#agf-share-overlay .share-btn-x').getAttribute('href');
+    expect(decodeURIComponent(xHref ?? '')).toContain('ED図鑑 1/5');
+
+    // リトライ確認（ボタンクリック）
+    await page.locator('#osb3d-retry-btn').click();
     await page.waitForFunction(
       () =>
         window.__GAME_STATE__?.phase === 'playing' &&
@@ -448,15 +489,19 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     expect(eventNames).toContain('game_over');
     expect(eventNames).toContain('retry');
 
-    // リロードしても自己ベスト破壊額が保存復元されていることを確認
+    // リロードしても自己ベスト破壊額とED図鑑が保存復元されていることを確認
     await page.reload();
     await page.waitForFunction(
       () => window.__GAME_STATE__?.gameId === 'office-smash-beat',
     );
-    const savedBest = await page.evaluate(
-      () => (window.__GAME_STATE__?.custom?.bestYen as number) ?? 0,
-    );
-    expect(savedBest).toBeGreaterThan(0);
+    const saved = await page.evaluate(() => ({
+      bestYen: (window.__GAME_STATE__?.custom?.bestYen as number) ?? 0,
+      unlockedEndingsCount:
+        (window.__GAME_STATE__?.custom?.unlockedEndingsCount as number) ?? 0,
+    }));
+    expect(saved.bestYen).toBeGreaterThan(0);
+    expect(saved.unlockedEndingsCount).toBeGreaterThanOrEqual(1);
+    await expect(page.locator('#osb3d-title-dex')).toContainText('ED図鑑：1 / 5');
 
     expect(errors).toEqual([]);
   });

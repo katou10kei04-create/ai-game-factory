@@ -1,10 +1,104 @@
 import { expect, test } from '@playwright/test';
+import {
+  determineOfficeEnding,
+  OFFICE_ENDINGS,
+} from '../src/game/officeSmashEndings';
 
-test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（本番30秒完走＆フィーバー検証）', () => {
-  test('AIプレイヤーが本番30秒間ビートに合わせて粉砕し、フィーバー発動・完走・リトライまで詰みなく動作する', async ({
+test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊＆全5種ED検証）', () => {
+  test('全5種エンディング分岐ロジックが漏れなく到達可能である', () => {
+    // ED1: 伝説の定時退社（¥20M以上＆10コンボ以上、他の上位特殊条件なし）
+    const ed1 = determineOfficeEnding({
+      score: 25_000_000,
+      destructionRate: 250,
+      maxCombo: 18,
+      destroyedCount: 30,
+      tableFlips: 2,
+      feverCount: 1,
+      maxTierDestroyed: 3,
+    });
+    expect(ed1.id).toBe('legendary-clockout');
+
+    // ED2: 新社長就任（¥65M以上）
+    const ed2 = determineOfficeEnding({
+      score: 70_000_000,
+      destructionRate: 700,
+      maxCombo: 45,
+      destroyedCount: 55,
+      tableFlips: 2,
+      feverCount: 2,
+      maxTierDestroyed: 4,
+    });
+    expect(ed2.id).toBe('new-ceo');
+
+    // ED3: 宇宙ちゃぶ台返し（ちゃぶ台返し5回以上＋FEVER発動）
+    const ed3 = determineOfficeEnding({
+      score: 35_000_000,
+      destructionRate: 350,
+      maxCombo: 25,
+      destroyedCount: 35,
+      tableFlips: 6,
+      feverCount: 1,
+      maxTierDestroyed: 4,
+    });
+    expect(ed3.id).toBe('space-table-flip');
+
+    // ED4（隠し）: 逆に昇進・優秀社員（ほとんど壊さず歩き切る）
+    const ed4 = determineOfficeEnding({
+      score: 120_000,
+      destructionRate: 1,
+      maxCombo: 2,
+      destroyedCount: 2,
+      tableFlips: 0,
+      feverCount: 0,
+      maxTierDestroyed: 0,
+    });
+    expect(ed4.id).toBe('iron-mental-promotion');
+
+    // ED5: 始末書1000枚（中途半端な破壊）
+    const ed5 = determineOfficeEnding({
+      score: 3_500_000,
+      destructionRate: 35,
+      maxCombo: 7,
+      destroyedCount: 12,
+      tableFlips: 1,
+      feverCount: 0,
+      maxTierDestroyed: 2,
+    });
+    expect(ed5.id).toBe('apology-letters-1000');
+
+    const reached = new Set([ed1.id, ed2.id, ed3.id, ed4.id, ed5.id]);
+    expect(reached.size).toBe(OFFICE_ENDINGS.length);
+  });
+
+  test('隠しED4（逆に昇進・優秀社員）が実プレイで到達しED図鑑に保存される', async ({
     page,
   }) => {
-    test.setTimeout(60_000);
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+
+    await page.goto('/?game=office-smash-beat&testMode=1');
+    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'title');
+
+    // スタート後、一切壊さずにそのまま歩き切る
+    await page.locator('#osb3d-start-btn').click();
+    await page.waitForFunction(
+      () =>
+        window.__GAME_STATE__?.phase === 'gameover' &&
+        window.__GAME_STATE__?.custom?.cleared === true,
+      { timeout: 8_000 },
+    );
+
+    const custom = await page.evaluate(() => window.__GAME_STATE__?.custom ?? {});
+    expect(custom.endingId).toBe('iron-mental-promotion');
+    expect(custom.unlockedEndingsCount).toBe(1);
+    await expect(page.locator('#osb3d-ending-pill')).toContainText('逆に昇進');
+    expect(errors).toEqual([]);
+  });
+
+  test('AIプレイヤーが本番30秒間、左右ドラッグ・上ドラッグちゃぶ台返し・FEVERグリグリで完走しED判定＆図鑑保存＆リトライが動作する', async ({
+    page,
+  }) => {
+    test.setTimeout(70_000);
 
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
@@ -22,11 +116,17 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（本番30秒完走＆
       await guideBtn.click();
     }
 
-    await expect(page.locator('canvas')).toBeVisible();
+    const canvas = page.locator('#osb3d-canvas-host canvas');
+    await expect(canvas).toBeVisible();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    const cx = box!.x + box!.width / 2;
+    const cy = box!.y + box!.height / 2;
+
     await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'title');
 
     // プレイ開始（イントロ演出 → 歩行フェーズ遷移を確認）
-    await page.keyboard.press('Space');
+    await page.locator('#osb3d-start-btn').click();
     await page.waitForFunction(
       () =>
         window.__GAME_STATE__?.phase === 'playing' &&
@@ -38,7 +138,11 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（本番30秒完走＆
       { timeout: 5_000 },
     );
 
-    let lastTappedNoteId = -1;
+    let lastHandledNoteId = -1;
+    let actionCount = 0;
+    let feverScrubHeld = false;
+    let scrubDir = 1;
+    let usedFeverScrub = false;
 
     while (true) {
       const state = await page.evaluate(() => window.__GAME_STATE__);
@@ -49,21 +153,62 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（本番30秒完走＆
       const custom = state.custom ?? {};
       const deltaMs = (custom.nearestNoteDeltaMs as number) ?? 9999;
       const noteId = (custom.nearestNoteId as number | null) ?? -1;
+      const noteSide = (custom.nearestNoteSide as number | null) ?? 1;
+      const feverActive = Boolean(custom.feverActive);
 
-      // 主人公が壊滅対象を横切る ±70ms 以内に入ったらSpaceでスマッシュ
-      if (noteId !== -1 && noteId !== lastTappedNoteId && Math.abs(deltaMs) <= 70) {
-        await page.keyboard.press('Space');
-        lastTappedNoteId = noteId;
+      if (feverActive) {
+        // FEVER中は長押しグリグリ連続なぎ払い！
+        if (!feverScrubHeld) {
+          await page.mouse.move(cx - 70, cy);
+          await page.mouse.down();
+          feverScrubHeld = true;
+          usedFeverScrub = true;
+        }
+        scrubDir *= -1;
+        await page.mouse.move(cx + scrubDir * 85, cy, { steps: 3 });
+        await page.waitForTimeout(45);
+        continue;
+      }
+
+      if (feverScrubHeld) {
+        await page.mouse.up();
+        feverScrubHeld = false;
+      }
+
+      // 主人公が壊滅対象を横切る ±85ms 以内に入ったらドラッグ破壊
+      if (noteId !== -1 && noteId !== lastHandledNoteId && Math.abs(deltaMs) <= 85) {
+        actionCount += 1;
+        // 3回に1回は上ドラッグでちゃぶ台返し（ED3条件: 5回以上を確実に達成）
+        if (actionCount % 3 === 0) {
+          await page.mouse.move(cx, cy + 55);
+          await page.mouse.down();
+          await page.mouse.move(cx, cy - 65, { steps: 4 });
+          await page.mouse.up();
+        } else {
+          // 対象サイドと同じ方向へ横ドラッグでなぎ払い！
+          const startX = cx - noteSide * 30;
+          const endX = cx + noteSide * 85;
+          await page.mouse.move(startX, cy);
+          await page.mouse.down();
+          await page.mouse.move(endX, cy, { steps: 4 });
+          await page.mouse.up();
+        }
+        lastHandledNoteId = noteId;
       }
 
       await page.waitForTimeout(16);
+    }
+
+    if (feverScrubHeld) {
+      await page.mouse.up();
+      feverScrubHeld = false;
     }
 
     const finalState = await page.evaluate(() => window.__GAME_STATE__);
     const custom = finalState?.custom ?? {};
 
     console.log(
-      '[AI PLAYTEST REPORT #08 OFFICE SMASH BEAT]',
+      '[AI PLAYTEST REPORT #08 OFFICE SMASH BEAT - DRAG & ENDINGS]',
       JSON.stringify(
         {
           cleared: custom.cleared,
@@ -71,11 +216,17 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（本番30秒完走＆
           destructionYen: finalState?.score,
           destructionRate: custom.destructionRate,
           titleName: custom.titleName,
+          endingId: custom.endingId,
+          endingTitle: custom.endingTitle,
+          unlockedEndingsCount: custom.unlockedEndingsCount,
+          tableFlips: custom.tableFlips,
+          destroyedCount: custom.destroyedCount,
           perfects: custom.perfects,
           goods: custom.goods,
           misses: custom.misses,
           maxCombo: custom.maxCombo,
           feverCount: custom.feverCount,
+          usedFeverScrub,
         },
         null,
         2,
@@ -86,15 +237,18 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（本番30秒完走＆
     expect(finalState?.phase).toBe('gameover');
     expect(custom.cleared).toBe(true);
     expect((finalState?.elapsedMs ?? 0) / 1000).toBeGreaterThanOrEqual(29.5);
-    expect((custom.perfects as number) ?? 0).toBeGreaterThanOrEqual(20);
-    expect((custom.maxCombo as number) ?? 0).toBeGreaterThanOrEqual(15);
+    expect((custom.tableFlips as number) ?? 0).toBeGreaterThanOrEqual(5);
     expect((custom.feverCount as number) ?? 0).toBeGreaterThanOrEqual(1);
-    expect(finalState?.score ?? 0).toBeGreaterThan(1_000_000);
+    expect(usedFeverScrub).toBe(true);
+    expect(custom.endingId).toBe('space-table-flip');
+    expect((custom.unlockedEndingsCount as number) ?? 0).toBeGreaterThanOrEqual(1);
+    expect(finalState?.score ?? 0).toBeGreaterThan(5_000_000);
     await expect(page.locator('#agf-share-overlay')).toBeVisible();
+    await expect(page.locator('#osb3d-result-dex')).toContainText('宇宙ちゃぶ台返し');
 
     // リトライ動作も本番条件で確認
     await page.waitForTimeout(350);
-    await page.keyboard.press('Space');
+    await page.locator('#osb3d-retry-btn').click();
     await page.waitForFunction(
       () =>
         window.__GAME_STATE__?.phase === 'playing' &&
