@@ -454,12 +454,13 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
       await page.mouse.up();
     }
 
-    // 2.5秒短縮クリアを待機
+    // 2.5秒短縮クリア → 3Dエンディングカットシーン → リザルト遷移を待機
     await page.waitForFunction(
       () =>
         window.__GAME_STATE__?.phase === 'gameover' &&
-        window.__GAME_STATE__?.custom?.cleared === true,
-      { timeout: 8_000 },
+        window.__GAME_STATE__?.custom?.cleared === true &&
+        window.__GAME_STATE__?.custom?.endingAnimPhase === 'result',
+      { timeout: 10_000 },
     );
 
     const endState = await page.evaluate(() => window.__GAME_STATE__?.custom ?? {});

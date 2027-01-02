@@ -3332,6 +3332,48 @@ canvas {
   box-shadow: 0 8px 28px rgba(250, 204, 21, 0.7);
 }
 
+.osb3d-ending-cutscene-hud {
+  position: fixed;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(366px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  z-index: 28;
+  pointer-events: none;
+}
+
+.osb3d-cutscene-pill {
+  font-size: 13px;
+  font-weight: 900;
+  padding: 5px 14px;
+  border-radius: 999px;
+  border: 2px solid #facc15;
+  background: rgba(15, 23, 42, 0.9);
+  color: #facc15;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+}
+
+.osb3d-cutscene-quote {
+  width: 100%;
+  box-sizing: border-box;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 900;
+  color: #ffffff;
+  background: rgba(15, 23, 42, 0.84);
+  border: 1.5px solid rgba(250, 204, 21, 0.55);
+  border-radius: 12px;
+  padding: 7px 12px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
+}
+
 .osb3d-overlay-bottom {
   align-items: flex-end !important;
   padding-bottom: 22px;
@@ -3463,8 +3505,9 @@ canvas {
 
 .osb3d-card.osb3d-result-card {
   border-color: #fbbf24;
-  padding: 12px 13px;
-  max-height: calc(100dvh - 208px);
+  background: rgba(15, 23, 42, 0.84);
+  padding: 11px 13px;
+  max-height: calc(100dvh - 220px);
   overflow-y: auto;
 }
 

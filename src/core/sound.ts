@@ -346,6 +346,37 @@ export class SoundEngine {
     this.tone(ctx, 523.25, 1046.5, 0.2, 'sine', 0.14, now + 0.09);
   }
 
+  /** 上司打ち上げ専用SE：ヒューーーン…ドカーン！ */
+  playBossLaunch(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // 打ち上げ衝撃
+    this.noiseBurst(ctx, 0.18, 0.22, now);
+    this.tone(ctx, 130, 52, 0.18, 'sawtooth', 0.2, now);
+    // ヒューーーーン上昇ホイッスル
+    this.tone(ctx, 320, 1680, 0.68, 'sine', 0.15, now + 0.06);
+    this.tone(ctx, 480, 2100, 0.65, 'triangle', 0.08, now + 0.08);
+  }
+
+  /** 上空でキラリ★と星になって消えるSE */
+  playTwinkleStar(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 1567.98, 2093.0, 0.14, 'sine', 0.15, now);
+    this.tone(ctx, 2093.0, 3135.96, 0.22, 'triangle', 0.13, now + 0.07);
+  }
+
+  /** 巨大ハンコ／書類ドスン落下SE（ED4・ED5用） */
+  playStampSlam(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, 0.11, 0.18, now);
+    this.tone(ctx, 165, 48, 0.15, 'sawtooth', 0.18, now);
+  }
+
   /** エンディング分岐別の専用フィニッシュ音 */
   playEndingSting(endingId: string): void {
     const ctx = this.getContext();

@@ -20,6 +20,8 @@ const NORMAL_DURATION_MS = 30_000;
 const TEST_DURATION_MS = 2_500;
 const INTRO_DURATION_MS = 1_750;
 const TEST_INTRO_DURATION_MS = 250;
+const ENDING_CUTSCENE_MS = 2_250;
+const TEST_ENDING_CUTSCENE_MS = 350;
 
 const BPM = 124;
 const BEAT_MS = 60_000 / BPM; // 約 483.87ms
@@ -45,6 +47,7 @@ const BASE_FOV = 60;
 
 type SubPhase = 'title' | 'intro' | 'walking' | 'gameover';
 type InputMode = 'idle' | 'swipe' | 'table-flip' | 'fever-scrub' | 'keyboard';
+type EndingAnimPhase = 'none' | 'cutscene' | 'result';
 
 type MeshKind =
   | 'sticky'
@@ -255,6 +258,19 @@ interface SalarymanRig {
   smashArc: THREE.Mesh;
 }
 
+interface BossRig {
+  root: THREE.Group;
+  pelvis: THREE.Group;
+  torso: THREE.Group;
+  head: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
+  angerSprite: THREE.Sprite;
+  speechSprite: THREE.Sprite | null;
+}
+
 function formatYen(amount: number): string {
   return `¥${Math.round(amount).toLocaleString('ja-JP')}`;
 }
@@ -350,6 +366,205 @@ function createEndingBannerSprite(
   );
   sprite.scale.set(2.35, 0.65, 1);
   return sprite;
+}
+
+/**
+ * 上司が上空でキラリ★と星になって消えるアニメ風スパークル
+ */
+function createTwinkleStarSprite(): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const cx = 128;
+  const cy = 128;
+
+  const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 110);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  grad.addColorStop(0.28, 'rgba(254, 240, 138, 0.95)');
+  grad.addColorStop(0.6, 'rgba(250, 204, 21, 0.35)');
+  grad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // 4芒星キラリ
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(cx, 12);
+  ctx.quadraticCurveTo(cx + 16, cy - 16, 244, cy);
+  ctx.quadraticCurveTo(cx + 16, cy + 16, cx, 244);
+  ctx.quadraticCurveTo(cx - 16, cy + 16, 12, cy);
+  ctx.quadraticCurveTo(cx - 16, cy - 16, cx, 12);
+  ctx.closePath();
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
+  );
+  sprite.scale.set(1.8, 1.8, 1);
+  return sprite;
+}
+
+/**
+ * ちょび髭＋怒り眉＋グレー役員スーツ＋派手ネクタイのコミカル3D上司キャラクター（可動リグ）
+ */
+function buildBoss3D(speechText?: string, speechBorder = '#f43f5e'): BossRig {
+  const root = new THREE.Group();
+  const pelvis = new THREE.Group();
+  pelvis.position.y = 0.85;
+  root.add(pelvis);
+
+  const suitMat = new THREE.MeshStandardMaterial({
+    color: 0x64748b,
+    roughness: 0.42,
+    metalness: 0.2,
+  });
+  const pantsMat = new THREE.MeshStandardMaterial({
+    color: 0x475569,
+    roughness: 0.48,
+  });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xfbc7a3, roughness: 0.55 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.6 });
+  const browMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
+  const tieMat = new THREE.MeshStandardMaterial({
+    color: 0xa855f7,
+    emissive: 0x7e22ce,
+    emissiveIntensity: 0.45,
+    roughness: 0.3,
+  });
+  const goldPinMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.7,
+    metalness: 0.85,
+  });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3 });
+
+  const torso = new THREE.Group();
+  pelvis.add(torso);
+
+  // 貫禄のある広めジャケット
+  const jacket = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.86, 0.44), suitMat);
+  jacket.position.y = 0.43;
+  torso.add(jacket);
+
+  const shirtV = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.46, 0.06), shirtMat);
+  shirtV.position.set(0, 0.58, 0.22);
+  torso.add(shirtV);
+
+  const tie = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.46, 0.07), tieMat);
+  tie.position.set(0, 0.52, 0.25);
+  torso.add(tie);
+
+  const tiePin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, 0.04), goldPinMat);
+  tiePin.position.set(0, 0.55, 0.28);
+  torso.add(tiePin);
+
+  // 頭部（側頭白髪＋怒り眉＋ちょび髭）
+  const head = new THREE.Group();
+  head.position.set(0, 0.9, 0);
+  torso.add(head);
+
+  const face = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.48, 0.46), skinMat);
+  face.position.y = 0.24;
+  head.add(face);
+
+  // サイド＆後ろの役員白髪（頭頂部はツルッとコミカル）
+  const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.3, 0.16), hairMat);
+  hairBack.position.set(0, 0.26, -0.2);
+  head.add(hairBack);
+  for (const hx of [-0.25, 0.25]) {
+    const sideHair = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.34), hairMat);
+    sideHair.position.set(hx, 0.28, -0.04);
+    head.add(sideHair);
+  }
+
+  // 怒りV字眉
+  for (const [bx, rz] of [
+    [-0.11, -0.35],
+    [0.11, 0.35],
+  ] as Array<[number, number]>) {
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.05), browMat);
+    brow.position.set(bx, 0.32, 0.24);
+    brow.rotation.z = rz;
+    head.add(brow);
+  }
+
+  // ちょび髭
+  const mustache = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.06), browMat);
+  mustache.position.set(0, 0.15, 0.24);
+  head.add(mustache);
+
+  // 頭上の怒りマーク「💢」
+  const angerCanvas = document.createElement('canvas');
+  angerCanvas.width = 128;
+  angerCanvas.height = 128;
+  const actx = angerCanvas.getContext('2d')!;
+  actx.font = 'bold 92px "Segoe UI Emoji", "Apple Color Emoji", system-ui, sans-serif';
+  actx.textAlign = 'center';
+  actx.textBaseline = 'middle';
+  actx.fillText('💢', 64, 68);
+  const angerTex = new THREE.CanvasTexture(angerCanvas);
+  const angerSprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: angerTex, transparent: true, depthTest: false }),
+  );
+  angerSprite.position.set(0.35, 0.65, 0.1);
+  angerSprite.scale.set(0.45, 0.45, 1);
+  head.add(angerSprite);
+
+  let speechSprite: THREE.Sprite | null = null;
+  if (speechText) {
+    speechSprite = createStressBubbleSprite(speechText, speechBorder);
+    speechSprite.position.set(0, 2.1, 0.1);
+    speechSprite.scale.set(1.55, 0.46, 1);
+    root.add(speechSprite);
+  }
+
+  const makeArm = (x: number): THREE.Group => {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, 0.76, 0);
+    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.64, 0.24), suitMat);
+    sleeve.position.y = -0.3;
+    pivot.add(sleeve);
+    const fist = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), skinMat);
+    fist.position.y = -0.7;
+    pivot.add(fist);
+    torso.add(pivot);
+    return pivot;
+  };
+  const leftArm = makeArm(-0.54);
+  const rightArm = makeArm(0.54);
+
+  const makeLeg = (x: number): THREE.Group => {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, 0, 0);
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.72, 0.28), pantsMat);
+    leg.position.y = -0.36;
+    pivot.add(leg);
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.38), shoeMat);
+    shoe.position.set(0, -0.78, 0.06);
+    pivot.add(shoe);
+    pelvis.add(pivot);
+    return pivot;
+  };
+  const leftLeg = makeLeg(-0.2);
+  const rightLeg = makeLeg(0.2);
+
+  return {
+    root,
+    pelvis,
+    torso,
+    head,
+    leftArm,
+    rightArm,
+    leftLeg,
+    rightLeg,
+    angerSprite,
+    speechSprite,
+  };
 }
 
 function renderEndingDexHtml(
@@ -981,6 +1196,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const testMode = isTestMode();
   const roundDurationMs = testMode ? TEST_DURATION_MS : NORMAL_DURATION_MS;
   const introDurationMs = testMode ? TEST_INTRO_DURATION_MS : INTRO_DURATION_MS;
+  const endingCutsceneDurationMs = testMode ? TEST_ENDING_CUTSCENE_MS : ENDING_CUTSCENE_MS;
   const telemetry = new TelemetryClient(GAME_ID);
   const sound = new SoundEngine();
 
@@ -1031,6 +1247,11 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
       <div class="osb3d-flip-cutin osb3d-hidden" id="osb3d-flip-cutin">
         💥 ちゃぶ台返し！！ 💥
+      </div>
+
+      <div class="osb3d-ending-cutscene-hud osb3d-hidden" id="osb3d-ending-cutscene-hud">
+        <div class="osb3d-cutscene-pill" id="osb3d-cutscene-pill">ED1：伝説の定時退社</div>
+        <div class="osb3d-cutscene-quote" id="osb3d-cutscene-quote">上司「おい待てェェェ！！」</div>
       </div>
 
       <div class="osb3d-fever-banner osb3d-hidden" id="osb3d-fever-banner">
@@ -1094,6 +1315,9 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const feverFillEl = root.querySelector<HTMLElement>('#osb3d-fever-fill')!;
   const introCutinEl = root.querySelector<HTMLElement>('#osb3d-intro-cutin')!;
   const flipCutinEl = root.querySelector<HTMLElement>('#osb3d-flip-cutin')!;
+  const endingCutsceneHudEl = root.querySelector<HTMLElement>('#osb3d-ending-cutscene-hud')!;
+  const cutscenePillEl = root.querySelector<HTMLElement>('#osb3d-cutscene-pill')!;
+  const cutsceneQuoteEl = root.querySelector<HTMLElement>('#osb3d-cutscene-quote')!;
   const feverBannerEl = root.querySelector<HTMLElement>('#osb3d-fever-banner')!;
   const centerFxEl = root.querySelector<HTMLElement>('#osb3d-center-fx')!;
   const comboBoxEl = root.querySelector<HTMLElement>('#osb3d-combo-box')!;
@@ -1291,13 +1515,30 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   scene.add(introDeskGroup);
   scene.add(introChairGroup);
 
-  // エンディング専用3Dプロップ群（ED1〜ED5で動的切替）
+  // エンディング専用3Dプロップ群（ED1〜ED5で動的切替＋上司アニメーション）
   const endingPropsGroup = new THREE.Group();
   scene.add(endingPropsGroup);
+  let endingBoss: BossRig | null = null;
+  let endingTwinkleStar: THREE.Sprite | null = null;
+  let endingCrown: THREE.Mesh | null = null;
+  let endingGiantTable: THREE.Group | null = null;
+  let endingStamp: THREE.Sprite | null = null;
+  let endingFallingPapers: Array<{
+    mesh: THREE.Mesh;
+    targetY: number;
+    delayMs: number;
+    landed: boolean;
+  }> = [];
+  let endingApologyTowers: Array<{
+    group: THREE.Group;
+    delayMs: number;
+  }> = [];
   let endingConfetti: Array<{ mesh: THREE.Mesh; speedY: number; spin: number }> = [];
   let endingSpaceFloaters: Array<{
     mesh: THREE.Object3D;
     baseY: number;
+    startPos: THREE.Vector3;
+    endPos: THREE.Vector3;
     phase: number;
     spinX: number;
     spinY: number;
@@ -1310,6 +1551,11 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   // ---------------------------------------------------------------------------
   let phase: GamePhase = 'title';
   let subPhase: SubPhase = 'title';
+  let endingAnimPhase: EndingAnimPhase = 'none';
+  let endingStartedAtMs = 0;
+  let endingTwinklePlayed = false;
+  let endingTrailAccumMs = 0;
+  let endingSlamCount = 0;
   let score = 0;
   let elapsedMs = 0; // walkingフェーズの経過時間（0..30000ms）
   let introStartedAtMs = 0;
@@ -1380,6 +1626,13 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     while (endingPropsGroup.children.length > 0) {
       endingPropsGroup.remove(endingPropsGroup.children[0]);
     }
+    endingBoss = null;
+    endingTwinkleStar = null;
+    endingCrown = null;
+    endingGiantTable = null;
+    endingStamp = null;
+    endingFallingPapers = [];
+    endingApologyTowers = [];
     endingConfetti = [];
     endingSpaceFloaters = [];
     endingWarnRed = null;
@@ -1390,6 +1643,21 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     for (const unit of corridorUnits) unit.visible = true;
   };
 
+  const getEndingCutsceneQuote = (endingId: OfficeEndingId): string => {
+    switch (endingId) {
+      case 'legendary-clockout':
+        return '上司「おい待てェェェ！！定時で帰るなァァ！！」→ 打ち上げ★';
+      case 'new-ceo':
+        return '旧社長「わしの社長椅子がァァァ！！」→ 新CEO爆誕👑';
+      case 'space-table-flip':
+        return '上司「うわあああ！！オフィスごと宇宙へェェ！！」→ 星になった★';
+      case 'iron-mental-promotion':
+        return '上司「君に全部任せた！」→ 明日の業務量×200% ドスン！！';
+      default:
+        return '上司「始末書1000枚だァァ！！」→ 説教＆残業ループ🚨';
+    }
+  };
+
   const setupEndingScene3D = (ending: OfficeEndingSpec) => {
     clearEndingProps();
     leftJudgePad.visible = false;
@@ -1397,33 +1665,45 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     judgeLine.visible = false;
     introDeskGroup.visible = false;
     introChairGroup.visible = false;
+    endingTwinklePlayed = false;
+    endingTrailAccumMs = 0;
+    endingSlamCount = 0;
 
     if (ending.id === 'legendary-clockout') {
-      // ED1: 燃えるオフィスと火花を背に振り返らずガッツポーズで18:00定時退社
-      activeFinishCamPos.set(1.65, 2.05, 4.3);
-      activeFinishCamLook.set(0, 1.35, -0.4);
+      // ED1: 燃えるオフィスを背に主人公が振り返らずガッツポーズ＋背後から上司が空高く打ち上げられキラリ★
+      activeFinishCamPos.set(1.65, 2.25, 5.1);
+      activeFinishCamLook.set(0.25, 2.0, -1.5);
       const fireLight = new THREE.PointLight(0xf97316, 4.5, 26);
       fireLight.position.set(0, 2.5, -5.0);
       endingPropsGroup.add(fireLight);
 
+      endingBoss = buildBoss3D('💢 おい待てェェェ！！', '#f97316');
+      endingBoss.root.position.set(0.7, 0.2, -1.8);
+      endingPropsGroup.add(endingBoss.root);
+
+      endingTwinkleStar = createTwinkleStarSprite();
+      endingTwinkleStar.position.set(2.3, 6.2, -10.5);
+      endingTwinkleStar.visible = false;
+      endingPropsGroup.add(endingTwinkleStar);
+
       const banner = createEndingBannerSprite(
         '🔥 18:00 JUST 定時退社!!',
-        '燃えるオフィスを振り返らない伝説',
+        '上司が星になっても振り返らない伝説',
         '#f97316',
         'rgba(67, 20, 7, 0.92)',
       );
-      banner.position.set(0, 3.15, -0.8);
+      banner.position.set(0, 3.65, -0.8);
       endingPropsGroup.add(banner);
       return;
     }
 
     if (ending.id === 'new-ceo') {
-      // ED2: 黄金の光と紙吹雪の中、王者の仁王立ち＆巨大「NEW CEO」
-      activeFinishCamPos.set(0, 2.15, 4.65);
-      activeFinishCamLook.set(0, 1.45, 0.2);
+      // ED2: 旧社長（上司）がロケット打ち上げ退場→空いた巨大社長椅子に主人公が君臨＋王冠降臨！
+      activeFinishCamPos.set(0, 2.35, 5.35);
+      activeFinishCamLook.set(0, 1.9, -0.2);
 
       const goldSpot = new THREE.Mesh(
-        new THREE.ConeGeometry(2.6, 8.5, 24, 1, true),
+        new THREE.ConeGeometry(2.6, 9.2, 24, 1, true),
         new THREE.MeshBasicMaterial({
           color: 0xfacc15,
           transparent: true,
@@ -1432,29 +1712,63 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
           depthWrite: false,
         }),
       );
-      goldSpot.position.set(0, 4.2, JUDGE_Z);
+      goldSpot.position.set(0, 4.5, JUDGE_Z);
       endingPropsGroup.add(goldSpot);
 
-      const crown = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.32, 0.24, 0.28, 6),
+      // 巨大黄金社長椅子（玉座）
+      const throne = new THREE.Group();
+      const leatherMat = new THREE.MeshStandardMaterial({
+        color: 0x7f1d1d,
+        roughness: 0.35,
+        metalness: 0.25,
+      });
+      const goldTrimMat = new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xb45309,
+        emissiveIntensity: 0.65,
+        metalness: 0.9,
+        roughness: 0.15,
+      });
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.28, 1.25), leatherMat);
+      seat.position.set(0, 0.68, JUDGE_Z - 0.15);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.55, 2.15, 0.24), leatherMat);
+      back.position.set(0, 1.75, JUDGE_Z - 0.68);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.72, 2.32, 0.14), goldTrimMat);
+      frame.position.set(0, 1.78, JUDGE_Z - 0.74);
+      throne.add(seat, back, frame);
+      endingPropsGroup.add(throne);
+
+      // 旧社長（上司）ロケット打ち上げ！
+      endingBoss = buildBoss3D('💢 社長のイスがァ！！', '#facc15');
+      endingBoss.root.position.set(0, 0.3, JUDGE_Z - 0.1);
+      endingPropsGroup.add(endingBoss.root);
+
+      endingTwinkleStar = createTwinkleStarSprite();
+      endingTwinkleStar.position.set(0.2, 6.8, -8.5);
+      endingTwinkleStar.visible = false;
+      endingPropsGroup.add(endingTwinkleStar);
+
+      // 頭上から降りてくる黄金の王冠
+      endingCrown = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.34, 0.25, 0.3, 6),
         new THREE.MeshStandardMaterial({
           color: 0xfacc15,
           emissive: 0xd97706,
-          emissiveIntensity: 0.9,
-          metalness: 0.85,
-          roughness: 0.15,
+          emissiveIntensity: 0.95,
+          metalness: 0.9,
+          roughness: 0.12,
         }),
       );
-      crown.position.set(0, 2.38, JUDGE_Z);
-      endingPropsGroup.add(crown);
+      endingCrown.position.set(0, 5.2, JUDGE_Z);
+      endingPropsGroup.add(endingCrown);
 
       const banner = createEndingBannerSprite(
         '👑 NEW CEO 就任!!',
-        '株主大絶賛・圧倒的リーダーシップ',
+        '旧社長を打ち上げて即・王座獲得',
         '#facc15',
         'rgba(66, 32, 6, 0.94)',
       );
-      banner.position.set(0, 3.25, JUDGE_Z - 0.3);
+      banner.position.set(0, 3.85, JUDGE_Z - 0.3);
       endingPropsGroup.add(banner);
 
       const confettiColors = [0xfacc15, 0xfef08a, 0xf43f5e, 0x38bdf8, 0xffffff];
@@ -1483,20 +1797,19 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     }
 
     if (ending.id === 'space-table-flip') {
-      // ED3: 星空・成層圏でオフィス備品とデスクが無重力浮遊回転＆宇宙へ飛び上がる
-      activeFinishCamPos.set(1.2, 2.4, 5.4);
-      activeFinishCamLook.set(0, 1.8, -0.5);
+      // ED3: 主人公が超巨大ちゃぶ台をひっくり返し、上司＋備品まとめて成層圏へロケット打ち上げ＆星になる！
+      activeFinishCamPos.set(1.15, 2.55, 5.9);
+      activeFinishCamLook.set(0, 2.25, -1.5);
       floor.visible = false;
       aisleCarpet.visible = false;
       gridHelper.visible = false;
       for (const unit of corridorUnits) unit.visible = false;
 
-      // 星空パーティクル
       const starCount = 180;
       const starPos = new Float32Array(starCount * 3);
       for (let i = 0; i < starCount; i++) {
         starPos[i * 3] = (Math.random() - 0.5) * 38;
-        starPos[i * 3 + 1] = (Math.random() - 0.3) * 24;
+        starPos[i * 3 + 1] = (Math.random() - 0.2) * 26;
         starPos[i * 3 + 2] = -4 - Math.random() * 34;
       }
       const starGeo = new THREE.BufferGeometry();
@@ -1507,7 +1820,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       );
       endingPropsGroup.add(stars);
 
-      // 地球の青い水平線
       const earth = new THREE.Mesh(
         new THREE.SphereGeometry(14, 28, 20),
         new THREE.MeshStandardMaterial({
@@ -1520,9 +1832,25 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       earth.position.set(0, -15.2, -9);
       endingPropsGroup.add(earth);
 
-      // 無重力浮遊するオフィス備品（デスク・椅子・PC）
+      // 超巨大ちゃぶ台（主人公がひっくり返して宇宙へ飛ばす）
+      const giantTable = buildOfficeMesh3D(TARGET_TIERS[3][1], false);
+      giantTable.lockRing.visible = false;
+      giantTable.body.scale.setScalar(1.25);
+      giantTable.body.position.set(0, 0.2, -1.2);
+      endingPropsGroup.add(giantTable.body);
+      endingGiantTable = giantTable.body;
+
+      // 上司も一緒に成層圏へ打ち上げられクルクル回転＆キラリ★
+      endingBoss = buildBoss3D('🌀 うわあああ！！', '#38bdf8');
+      endingBoss.root.position.set(0.3, 0.6, -1.6);
+      endingPropsGroup.add(endingBoss.root);
+
+      endingTwinkleStar = createTwinkleStarSprite();
+      endingTwinkleStar.position.set(1.6, 6.8, -11.5);
+      endingTwinkleStar.visible = false;
+      endingPropsGroup.add(endingTwinkleStar);
+
       const floatKinds: OfficeTargetSpec[] = [
-        TARGET_TIERS[3][1],
         TARGET_TIERS[3][0],
         TARGET_TIERS[2][0],
         TARGET_TIERS[1][0],
@@ -1532,37 +1860,45 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         const built = buildOfficeMesh3D(spec, false);
         built.lockRing.visible = false;
         built.body.scale.setScalar(0.62);
-        const angle = (idx / floatKinds.length) * Math.PI * 2;
-        const baseY = 1.6 + (idx % 3) * 0.75;
-        built.body.position.set(Math.cos(angle) * 2.9, baseY, -1.6 + Math.sin(angle) * 1.8);
+        const angle = (idx / floatKinds.length) * Math.PI * 2 + 0.4;
+        const baseY = 2.0 + (idx % 3) * 0.7;
+        const startPos = new THREE.Vector3((idx - 1.5) * 0.8, 0.3, -1.5);
+        const endPos = new THREE.Vector3(
+          Math.cos(angle) * 2.8,
+          baseY,
+          -2.2 + Math.sin(angle) * 1.6,
+        );
+        built.body.position.copy(startPos);
         endingPropsGroup.add(built.body);
         endingSpaceFloaters.push({
           mesh: built.body,
           baseY,
+          startPos,
+          endPos,
           phase: idx * 1.3,
-          spinX: 0.6 + idx * 0.18,
-          spinY: 0.8 + idx * 0.15,
+          spinX: 0.7 + idx * 0.2,
+          spinY: 0.9 + idx * 0.16,
         });
       });
 
       const banner = createEndingBannerSprite(
         '🚀 宇宙ちゃぶ台返し!!',
-        '成層圏で無重力定時退社',
+        '上司ごと成層圏へ無重力定時退社',
         '#38bdf8',
         'rgba(2, 6, 23, 0.92)',
       );
-      banner.position.set(0, 3.65, -0.5);
+      banner.position.set(0, 4.15, -0.5);
       endingPropsGroup.add(banner);
       return;
     }
 
     if (ending.id === 'iron-mental-promotion') {
-      // ED4（隠し）: 無傷のオフィスでスポットライト＆深々お辞儀＋「表彰状：鋼のメンタル」「明日の業務量×200%」
-      activeFinishCamPos.set(0.25, 2.05, 4.4);
-      activeFinishCamLook.set(0, 1.4, 0.2);
+      // ED4（隠し）: 上司がニヤリと歩み寄って肩バンバン＋大量書類＆「業務量×200%」ハンコがドスン！
+      activeFinishCamPos.set(0.35, 2.25, 4.85);
+      activeFinishCamLook.set(0.1, 1.55, 0.1);
 
       const spotCone = new THREE.Mesh(
-        new THREE.ConeGeometry(2.1, 8.2, 24, 1, true),
+        new THREE.ConeGeometry(2.3, 8.6, 24, 1, true),
         new THREE.MeshBasicMaterial({
           color: 0xe0f2fe,
           transparent: true,
@@ -1571,23 +1907,47 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
           depthWrite: false,
         }),
       );
-      spotCone.position.set(0, 4.1, JUDGE_Z);
+      spotCone.position.set(0, 4.2, JUDGE_Z);
       endingPropsGroup.add(spotCone);
 
-      const plaque = createEndingBannerSprite(
+      // 上司が歩み寄って肩をバンバン叩く（怒りマーク非表示でニヤリ感）
+      endingBoss = buildBoss3D('👍 君に全部任せた！', '#34d399');
+      endingBoss.angerSprite.visible = false;
+      endingBoss.root.position.set(2.3, 0, JUDGE_Z + 0.05);
+      endingBoss.root.rotation.y = -0.35;
+      endingPropsGroup.add(endingBoss.root);
+
+      // 上からドサドサ落ちてくる大量の書類束
+      const paperMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+      for (let i = 0; i < 6; i++) {
+        const stack = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.22, 0.48), paperMat);
+        const colX = i % 2 === 0 ? -0.82 : 0.0;
+        const targetY = 0.2 + Math.floor(i / 2) * 0.26 + (i % 2 === 1 ? 1.85 : 0);
+        stack.position.set(colX, 6.2 + i * 0.5, JUDGE_Z + 0.1);
+        endingPropsGroup.add(stack);
+        endingFallingPapers.push({
+          mesh: stack,
+          targetY,
+          delayMs: 220 + i * 190,
+          landed: false,
+        });
+      }
+
+      // 巨大赤ハンコ「業務量 ×200%」
+      endingStamp = createEndingBannerSprite(
         '🏅 表彰状：鋼のメンタル',
         '📈 明日の業務量 ×200% 決定！',
-        '#34d399',
-        'rgba(6, 78, 59, 0.92)',
+        '#f43f5e',
+        'rgba(127, 29, 29, 0.94)',
       );
-      plaque.position.set(0, 3.1, JUDGE_Z - 0.2);
-      endingPropsGroup.add(plaque);
+      endingStamp.position.set(0, 6.2, JUDGE_Z - 0.15);
+      endingPropsGroup.add(endingStamp);
       return;
     }
 
-    // ED5: 始末書1000枚 — 赤青パトランプ警告灯＋デスクに座らされ周囲に始末書タワー
-    activeFinishCamPos.set(2.2, 2.25, -2.55);
-    activeFinishCamLook.set(0, 1.15, 0.4);
+    // ED5: 始末書1000枚 — 赤青パトランプ点滅＋上司が腕組み仁王立ち説教＋6本の始末書タワーがニョキニョキ積み上がる！
+    activeFinishCamPos.set(2.35, 2.35, -2.85);
+    activeFinishCamLook.set(0.15, 1.35, 0.3);
     introDeskGroup.visible = true;
     introDeskGroup.position.set(0, 0, JUDGE_Z);
     for (const b of stressBubbles) b.visible = false;
@@ -1603,7 +1963,13 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     endingWarnBlue.position.set(2.8, 3.4, 0.4);
     endingPropsGroup.add(endingWarnBlue);
 
-    // 周囲にそびえ立つ始末書タワー6本
+    // 腕組み仁王立ちで怒鳴る上司
+    endingBoss = buildBoss3D('💢 始末書1000枚だ！！', '#f43f5e');
+    endingBoss.root.position.set(1.25, 0, JUDGE_Z - 0.75);
+    endingBoss.root.rotation.y = -0.65;
+    endingPropsGroup.add(endingBoss.root);
+
+    // 周囲にニョキニョキ積み上がる始末書タワー6本
     const paperMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
     const bandMat = new THREE.MeshStandardMaterial({
       color: 0xef4444,
@@ -1612,31 +1978,36 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     });
     const towerSpots: Array<[number, number, number]> = [
       [-1.15, -0.55, 1.85],
-      [1.15, -0.55, 2.15],
+      [1.15, 0.42, 2.05],
       [-0.78, 0.45, 1.45],
-      [0.82, 0.42, 1.65],
       [-0.28, -1.2, 2.3],
       [0.42, -1.15, 2.0],
+      [-1.35, 0.15, 1.65],
     ];
-    for (const [tx, tz, height] of towerSpots) {
+    towerSpots.forEach(([tx, tz, height], idx) => {
+      const grp = new THREE.Group();
+      grp.position.set(tx, 0, JUDGE_Z + tz);
+      grp.rotation.y = (tx + tz) * 0.4;
       const stack = new THREE.Mesh(new THREE.BoxGeometry(0.46, height, 0.36), paperMat);
-      stack.position.set(tx, height / 2, JUDGE_Z + tz);
-      stack.rotation.y = (tx + tz) * 0.4;
-      endingPropsGroup.add(stack);
+      stack.position.y = height / 2;
+      grp.add(stack);
 
       const band = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 0.38), bandMat);
-      band.position.set(tx, height * 0.68, JUDGE_Z + tz);
-      band.rotation.y = stack.rotation.y;
-      endingPropsGroup.add(band);
-    }
+      band.position.y = height * 0.68;
+      grp.add(band);
+
+      grp.scale.set(1, 0.04, 1);
+      endingPropsGroup.add(grp);
+      endingApologyTowers.push({ group: grp, delayMs: 120 + idx * 170 });
+    });
 
     const banner = createEndingBannerSprite(
       '🚨 始末書 1,000枚 確定…',
-      '中途半端に暴れて即・残業ループ',
+      '上司の説教＆山積みタワーで残業ループ',
       '#f43f5e',
       'rgba(69, 10, 10, 0.94)',
     );
-    banner.position.set(0, 2.95, JUDGE_Z - 0.35);
+    banner.position.set(0, 3.25, JUDGE_Z - 0.35);
     endingPropsGroup.add(banner);
   };
 
@@ -1990,6 +2361,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         inputMode,
         endingId: currentEnding?.id ?? null,
         endingTitle: currentEnding?.fullTitle ?? null,
+        endingAnimPhase,
         unlockedEndingsCount: saveData.unlockedEndings.length,
         unlockedEndings: [...saveData.unlockedEndings],
         feverGauge,
@@ -2275,11 +2647,52 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     syncHudAndState();
   };
 
+  let pendingShareInfo: {
+    ending: OfficeEndingSpec;
+    rate: number;
+    titleName: string;
+    unlockedCount: number;
+  } | null = null;
+
+  const revealEndingResult = () => {
+    if (endingAnimPhase === 'result' || !pendingShareInfo) return;
+    endingAnimPhase = 'result';
+    gameOverAtMs = performance.now();
+    endingCutsceneHudEl.classList.add('osb3d-hidden');
+    overOverlay.classList.remove('osb3d-hidden');
+    playFinishCelebration1300ms();
+
+    const { ending, rate, titleName, unlockedCount } = pendingShareInfo;
+    const customShareText = `【OFFICE SMASH BEAT 3D】${ending.icon}【${ending.code} ${ending.shortTitle}】達成！（ED図鑑 ${unlockedCount}/${OFFICE_ENDINGS.length}）30秒で3Dオフィスを${formatYen(score)}破壊・壊滅率${rate}%・ちゃぶ台返し${tableFlips}回！ #OfficeSmashBeat #AIGameFactory`;
+
+    showShareOverlay({
+      gameId: GAME_ID,
+      gameTitle: 'OFFICE SMASH BEAT 3D',
+      score,
+      cleared: true,
+      extraText: `${ending.code} ${ending.shortTitle}・壊滅率${rate}%`,
+      customShareText,
+      onShareClick: (channel) => {
+        telemetry.track('share_click', {
+          channel,
+          score,
+          destructionRate: rate,
+          titleName,
+          endingId: ending.id,
+          unlockedEndingsCount: unlockedCount,
+        });
+      },
+    });
+    syncHudAndState();
+  };
+
   const finishRound = () => {
     phase = 'gameover';
     subPhase = 'gameover';
+    endingAnimPhase = 'cutscene';
+    endingStartedAtMs = performance.now();
     cleared = true;
-    gameOverAtMs = performance.now();
+    gameOverAtMs = endingStartedAtMs;
     hudEl.classList.add('osb3d-hidden');
     feverBannerEl.classList.add('osb3d-hidden');
     flipCutinEl.classList.add('osb3d-hidden');
@@ -2320,8 +2733,14 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     writeGameSave(GAME_ID, SAVE_VERSION, saveData);
     refreshTitleBest();
 
-    // エンディング専用3Dシーン構築
+    // エンディング専用3Dカットシーン構築＆SE再生
     setupEndingScene3D(ending);
+
+    cutscenePillEl.textContent = `${ending.icon} ${ending.fullTitle}${newlyUnlocked ? ' ✨NEW!' : ''}`;
+    cutscenePillEl.style.borderColor = ending.accentHex;
+    cutscenePillEl.style.color = ending.accentHex;
+    cutsceneQuoteEl.textContent = getEndingCutsceneQuote(ending.id);
+    endingCutsceneHudEl.classList.remove('osb3d-hidden');
 
     endingPillEl.textContent = `${ending.icon} ${ending.fullTitle}${newlyUnlocked ? ' ✨NEW!' : ''}`;
     endingPillEl.style.borderColor = ending.accentHex;
@@ -2341,31 +2760,22 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       newlyUnlocked,
     );
 
-    overOverlay.classList.remove('osb3d-hidden');
-    sound.playEndingSting(ending.id);
-    playFinishCelebration1300ms();
-
     const unlockedCount = saveData.unlockedEndings.length;
-    const customShareText = `【OFFICE SMASH BEAT 3D】${ending.icon}【${ending.code} ${ending.shortTitle}】達成！（ED図鑑 ${unlockedCount}/${OFFICE_ENDINGS.length}）30秒で3Dオフィスを${formatYen(score)}破壊・壊滅率${rate}%・ちゃぶ台返し${tableFlips}回！ #OfficeSmashBeat #AIGameFactory`;
+    pendingShareInfo = { ending, rate, titleName, unlockedCount };
 
-    showShareOverlay({
-      gameId: GAME_ID,
-      gameTitle: 'OFFICE SMASH BEAT 3D',
-      score,
-      cleared: true,
-      extraText: `${ending.code} ${ending.shortTitle}・壊滅率${rate}%`,
-      customShareText,
-      onShareClick: (channel) => {
-        telemetry.track('share_click', {
-          channel,
-          score,
-          destructionRate: rate,
-          titleName,
-          endingId: ending.id,
-          unlockedEndingsCount: unlockedCount,
-        });
-      },
-    });
+    if (
+      ending.id === 'legendary-clockout' ||
+      ending.id === 'new-ceo' ||
+      ending.id === 'space-table-flip'
+    ) {
+      sound.playBossLaunch();
+      if (!getOptions().reducedMotion) {
+        camShakeMs = 240;
+        camShakeIntensity = 0.2;
+        spawnShockwave3D(0, 0.35, -1.4, 0xfacc15, 5.2, 540);
+      }
+    }
+    sound.playEndingSting(ending.id);
 
     telemetry.track('game_over', {
       score,
@@ -2425,6 +2835,8 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
     phase = 'playing';
     subPhase = 'intro';
+    endingAnimPhase = 'none';
+    pendingShareInfo = null;
     introStartedAtMs = performance.now();
     score = 0;
     elapsedMs = 0;
@@ -2460,6 +2872,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
     titleOverlay.classList.add('osb3d-hidden');
     overOverlay.classList.add('osb3d-hidden');
+    endingCutsceneHudEl.classList.add('osb3d-hidden');
     feverBannerEl.classList.add('osb3d-hidden');
     flipCutinEl.classList.add('osb3d-hidden');
     hudEl.classList.add('osb3d-hidden');
@@ -2493,6 +2906,13 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       return;
     }
     if (phase === 'gameover') {
+      if (endingAnimPhase === 'cutscene') {
+        const skipGuard = testMode ? 0 : 250;
+        if (performance.now() - endingStartedAtMs >= skipGuard) {
+          revealEndingResult();
+        }
+        return;
+      }
       const cooldownMs = testMode ? 0 : 280;
       if (performance.now() - gameOverAtMs < cooldownMs) return;
       startRound(true);
@@ -2922,13 +3342,27 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       }
     }
 
-    // 4. 30秒完走：全5種エンディング別の専用3Dオチ演出！
+    // 4. 30秒完走：全5種エンディング別の3Dショートカットシーン＆ループ余韻アニメーション！
     if (subPhase === 'gameover') {
       const edId = currentEnding?.id ?? 'legendary-clockout';
+      const edElapsed = Math.max(0, now - endingStartedAtMs);
+
+      if (endingAnimPhase === 'cutscene' && edElapsed >= endingCutsceneDurationMs) {
+        revealEndingResult();
+      }
+
+      // カットシーン進行度（0..1）＆リザルト表示後のループ余韻用サイクル（0..1）
+      const cutT = Math.min(1, edElapsed / Math.max(1, endingCutsceneDurationMs));
+      const loopCycleMs = 3400;
+      const launchT =
+        endingAnimPhase === 'cutscene'
+          ? cutT
+          : ((edElapsed - endingCutsceneDurationMs) % loopCycleMs) / loopCycleMs;
+
       if (edId === 'legendary-clockout') {
-        // ED1: 燃えるオフィスを背に振り返らずガッツポーズで18:00定時退社
-        salaryman.root.position.set(0, 0, JUDGE_Z);
-        salaryman.root.rotation.y += (Math.PI - 0.45 - salaryman.root.rotation.y) * 0.12;
+        // ED1: 燃えるオフィスを背に主人公は振り返らずガッツポーズ！背後で上司がクルクル回転しながら空へ打ち上げられキラリ★
+        salaryman.root.position.set(-0.35, 0, JUDGE_Z);
+        salaryman.root.rotation.y += (Math.PI - 0.35 - salaryman.root.rotation.y) * 0.14;
         salaryman.pelvis.position.y = 0.85 + Math.abs(Math.sin(now * 0.005)) * 0.05;
         salaryman.torso.rotation.set(0, 0, 0);
         salaryman.head.rotation.set(0, 0, 0);
@@ -2936,17 +3370,129 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         salaryman.rightLeg.rotation.set(0, 0, -0.08);
         salaryman.leftArm.rotation.set(0.1, 0, 0.22);
         salaryman.rightArm.rotation.set(-2.75, 0, -0.25);
+
+        if (endingBoss) {
+          if (launchT < 0.78) {
+            const p = launchT / 0.78;
+            const arc = p * p;
+            endingBoss.root.visible = true;
+            endingBoss.root.position.set(
+              0.7 + p * 2.1,
+              0.3 + p * 6.8 + Math.sin(p * Math.PI) * 1.4,
+              -1.8 - arc * 9.5,
+            );
+            endingBoss.root.scale.setScalar(Math.max(0.16, 1 - p * 0.78));
+            endingBoss.root.rotation.set(p * 15, p * 11, p * 13);
+            // 手足をバタつかせる
+            const flail = Math.sin(now * 0.045) * 1.3;
+            endingBoss.leftArm.rotation.set(-2.4 + flail, 0, 0.7);
+            endingBoss.rightArm.rotation.set(-2.4 - flail, 0, -0.7);
+            endingBoss.leftLeg.rotation.set(flail * 0.8, 0, 0.25);
+            endingBoss.rightLeg.rotation.set(-flail * 0.8, 0, -0.25);
+
+            // 煙＆火花トレイル
+            endingTrailAccumMs += dt;
+            if (endingTrailAccumMs >= 75 && !getOptions().reducedMotion) {
+              endingTrailAccumMs = 0;
+              spawnShatterDebris3D(
+                endingBoss.root.position.x,
+                endingBoss.root.position.y,
+                endingBoss.root.position.z,
+                0xf97316,
+                0xe2e8f0,
+                3,
+                false,
+                0,
+              );
+            }
+          } else {
+            endingBoss.root.visible = false;
+          }
+        }
+        if (endingTwinkleStar) {
+          if (launchT >= 0.76 && launchT <= 0.98) {
+            const tp = (launchT - 0.76) / 0.22;
+            endingTwinkleStar.visible = true;
+            const s = Math.sin(tp * Math.PI) * 2.3;
+            endingTwinkleStar.scale.set(s, s, 1);
+            if (!endingTwinklePlayed && endingAnimPhase === 'cutscene') {
+              endingTwinklePlayed = true;
+              sound.playTwinkleStar();
+            }
+          } else {
+            endingTwinkleStar.visible = false;
+          }
+        }
       } else if (edId === 'new-ceo') {
-        // ED2: 黄金の光と紙吹雪の中、堂々の王者仁王立ち
-        salaryman.root.position.set(0, 0, JUDGE_Z);
-        salaryman.root.rotation.y += (0 - salaryman.root.rotation.y) * 0.12;
+        // ED2: 旧社長（上司）ロケット打ち上げ退場→主人公が巨大社長椅子に君臨＋王冠がスッと降臨！
+        const settleP = Math.min(1, cutT * 1.6);
+        salaryman.root.position.set(0, 0.22 * settleP, JUDGE_Z - 0.12 * settleP);
+        salaryman.root.rotation.y += (0 - salaryman.root.rotation.y) * 0.15;
         salaryman.pelvis.position.y = 0.85 + Math.abs(Math.sin(now * 0.004)) * 0.04;
         salaryman.torso.rotation.set(-0.08, 0, 0);
-        salaryman.head.rotation.set(-0.08, 0, 0);
+        salaryman.head.rotation.set(-0.06, 0, 0);
         salaryman.leftLeg.rotation.set(0, 0, 0.16);
         salaryman.rightLeg.rotation.set(0, 0, -0.16);
-        salaryman.leftArm.rotation.set(-2.5, 0, 0.42);
-        salaryman.rightArm.rotation.set(-2.5, 0, -0.42);
+        salaryman.leftArm.rotation.set(-2.45 * settleP, 0, 0.45);
+        salaryman.rightArm.rotation.set(-2.45 * settleP, 0, -0.45);
+
+        if (endingCrown) {
+          const crownP = Math.min(1, Math.max(0, (cutT - 0.22) / 0.45));
+          const easeCrown = 1 - Math.pow(1 - crownP, 3);
+          endingCrown.position.y = 5.2 - (5.2 - 2.62) * easeCrown;
+          endingCrown.rotation.y += sec * 2.4;
+        }
+
+        if (endingBoss) {
+          if (launchT < 0.72) {
+            const p = launchT / 0.72;
+            endingBoss.root.visible = true;
+            endingBoss.root.position.set(
+              Math.sin(p * 8) * 0.35,
+              0.5 + p * 8.2,
+              JUDGE_Z - 0.2 - p * 8.5,
+            );
+            endingBoss.root.scale.setScalar(Math.max(0.16, 1 - p * 0.78));
+            endingBoss.root.rotation.set(p * 12, p * 16, 0);
+            const flail = Math.sin(now * 0.05) * 1.4;
+            endingBoss.leftArm.rotation.set(-2.6 + flail, 0, 0.6);
+            endingBoss.rightArm.rotation.set(-2.6 - flail, 0, -0.6);
+            endingBoss.leftLeg.rotation.set(flail * 0.7, 0, 0.2);
+            endingBoss.rightLeg.rotation.set(-flail * 0.7, 0, -0.2);
+
+            endingTrailAccumMs += dt;
+            if (endingTrailAccumMs >= 75 && !getOptions().reducedMotion) {
+              endingTrailAccumMs = 0;
+              spawnShatterDebris3D(
+                endingBoss.root.position.x,
+                endingBoss.root.position.y,
+                endingBoss.root.position.z,
+                0xfacc15,
+                0xf43f5e,
+                3,
+                false,
+                0,
+              );
+            }
+          } else {
+            endingBoss.root.visible = false;
+          }
+        }
+        if (endingTwinkleStar) {
+          if (launchT >= 0.7 && launchT <= 0.94) {
+            const tp = (launchT - 0.7) / 0.24;
+            endingTwinkleStar.visible = true;
+            const s = Math.sin(tp * Math.PI) * 2.4;
+            endingTwinkleStar.scale.set(s, s, 1);
+            if (!endingTwinklePlayed && endingAnimPhase === 'cutscene') {
+              endingTwinklePlayed = true;
+              sound.playTwinkleStar();
+            }
+          } else {
+            endingTwinkleStar.visible = false;
+          }
+        }
+
         for (const c of endingConfetti) {
           c.mesh.position.y -= c.speedY * sec;
           c.mesh.rotation.x += c.spin * sec;
@@ -2954,52 +3500,190 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
           if (c.mesh.position.y < 0.2) c.mesh.position.y = 5.6;
         }
       } else if (edId === 'space-table-flip') {
-        // ED3: 無重力成層圏で宙に浮きながら歓喜のポーズ
-        salaryman.root.position.set(0, 0.55 + Math.sin(now * 0.0028) * 0.28, JUDGE_Z);
-        salaryman.root.rotation.y += sec * 0.65;
+        // ED3: 主人公が超巨大ちゃぶ台をひっくり返し、上司＋備品ごと成層圏へロケット打ち上げ＆キラリ★
+        const flipP = Math.min(1, cutT * 2.5);
+        salaryman.root.position.set(
+          -0.25,
+          0.15 + flipP * 0.55 + Math.sin(now * 0.0028) * 0.24,
+          JUDGE_Z,
+        );
+        salaryman.root.rotation.y += sec * 0.55;
         salaryman.pelvis.position.y = 0.85;
-        salaryman.torso.rotation.set(-0.18, 0, Math.sin(now * 0.002) * 0.12);
+        salaryman.torso.rotation.set(-0.22, 0, Math.sin(now * 0.002) * 0.12);
         salaryman.head.rotation.set(-0.1, 0, 0);
         salaryman.leftLeg.rotation.set(0.32, 0, 0.22);
         salaryman.rightLeg.rotation.set(-0.22, 0, -0.22);
-        salaryman.leftArm.rotation.set(-2.45, 0, 0.65);
-        salaryman.rightArm.rotation.set(-2.45, 0, -0.65);
+        salaryman.leftArm.rotation.set(-2.75, 0, 0.55);
+        salaryman.rightArm.rotation.set(-2.75, 0, -0.55);
+
+        if (endingGiantTable) {
+          const tableP = Math.min(1, launchT * 1.35);
+          endingGiantTable.position.set(
+            -0.8 * tableP,
+            0.3 + tableP * 5.2,
+            -1.2 - tableP * 5.8,
+          );
+          endingGiantTable.rotation.set(-tableP * 9.5, tableP * 3.5, tableP * 4.2);
+        }
+
+        if (endingBoss) {
+          if (launchT < 0.78) {
+            const p = launchT / 0.78;
+            endingBoss.root.visible = true;
+            endingBoss.root.position.set(
+              0.3 + p * 1.6,
+              0.6 + p * 6.8,
+              -1.6 - p * 10.2,
+            );
+            endingBoss.root.scale.setScalar(Math.max(0.14, 1 - p * 0.82));
+            endingBoss.root.rotation.set(-p * 14, p * 10, p * 12);
+            const flail = Math.sin(now * 0.048) * 1.4;
+            endingBoss.leftArm.rotation.set(-2.5 + flail, 0, 0.75);
+            endingBoss.rightArm.rotation.set(-2.5 - flail, 0, -0.75);
+            endingBoss.leftLeg.rotation.set(flail * 0.8, 0, 0.25);
+            endingBoss.rightLeg.rotation.set(-flail * 0.8, 0, -0.25);
+
+            endingTrailAccumMs += dt;
+            if (endingTrailAccumMs >= 75 && !getOptions().reducedMotion) {
+              endingTrailAccumMs = 0;
+              spawnShatterDebris3D(
+                endingBoss.root.position.x,
+                endingBoss.root.position.y,
+                endingBoss.root.position.z,
+                0x38bdf8,
+                0xfacc15,
+                3,
+                false,
+                0,
+              );
+            }
+          } else {
+            endingBoss.root.visible = false;
+          }
+        }
+        if (endingTwinkleStar) {
+          if (launchT >= 0.76 && launchT <= 0.98) {
+            const tp = (launchT - 0.76) / 0.22;
+            endingTwinkleStar.visible = true;
+            const s = Math.sin(tp * Math.PI) * 2.5;
+            endingTwinkleStar.scale.set(s, s, 1);
+            if (!endingTwinklePlayed && endingAnimPhase === 'cutscene') {
+              endingTwinklePlayed = true;
+              sound.playTwinkleStar();
+            }
+          } else {
+            endingTwinkleStar.visible = false;
+          }
+        }
+
+        const blastP = Math.min(1, cutT * 1.4);
+        const easeBlast = 1 - Math.pow(1 - blastP, 3);
         for (const f of endingSpaceFloaters) {
-          f.mesh.position.y = f.baseY + Math.sin(now * 0.0018 + f.phase) * 0.35;
+          f.mesh.position.lerpVectors(f.startPos, f.endPos, easeBlast);
+          f.mesh.position.y += Math.sin(now * 0.002 + f.phase) * 0.32 * easeBlast;
           f.mesh.rotation.x += f.spinX * sec;
           f.mesh.rotation.y += f.spinY * sec;
         }
       } else if (edId === 'iron-mental-promotion') {
-        // ED4（隠し）: スポットライト下で深々とお辞儀
-        salaryman.root.position.set(0, 0, JUDGE_Z);
-        salaryman.root.rotation.y += (0 - salaryman.root.rotation.y) * 0.12;
-        salaryman.pelvis.position.y = 0.85;
-        salaryman.torso.rotation.set(0.68 + Math.sin(now * 0.002) * 0.04, 0, 0);
-        salaryman.head.rotation.set(0.35, 0, 0);
-        salaryman.leftLeg.rotation.set(0, 0, 0);
-        salaryman.rightLeg.rotation.set(0, 0, 0);
+        // ED4（隠し）: 上司が歩み寄って肩バンバン＋大量書類＆業務量×200%ハンコがドスン→主人公じわじわ沈む！
+        const sinkP = Math.min(1, Math.max(0, (cutT - 0.25) / 0.75));
+        salaryman.root.position.set(-0.25, 0, JUDGE_Z);
+        salaryman.root.rotation.y += (0 - salaryman.root.rotation.y) * 0.14;
+        salaryman.pelvis.position.y = 0.85 - sinkP * 0.32;
+        salaryman.torso.rotation.set(0.35 + sinkP * 0.55 + Math.sin(now * 0.004) * 0.03, 0, 0);
+        salaryman.head.rotation.set(0.25 + sinkP * 0.3, 0, 0);
+        salaryman.leftLeg.rotation.set(-sinkP * 0.65, 0, 0);
+        salaryman.rightLeg.rotation.set(-sinkP * 0.65, 0, 0);
         salaryman.leftArm.rotation.set(0.25, 0, 0.08);
         salaryman.rightArm.rotation.set(0.25, 0, -0.08);
+
+        if (endingBoss) {
+          const walkP = Math.min(1, cutT * 2.2);
+          endingBoss.root.position.x = 2.2 - walkP * 1.25;
+          endingBoss.pelvis.position.y = 0.85 + Math.abs(Math.sin(now * 0.012)) * 0.05;
+          // 左腕で主人公の肩をバンバン叩き続ける！
+          const pat = Math.sin(now * 0.018);
+          endingBoss.leftArm.rotation.set(-1.1 + pat * 0.45, 0, 0.45);
+          endingBoss.rightArm.rotation.set(0.15, 0, -0.2);
+          endingBoss.head.rotation.x = Math.sin(now * 0.012) * 0.12;
+        }
+
+        // 書類束がドサドサ降下
+        for (const fp of endingFallingPapers) {
+          if (edElapsed >= fp.delayMs) {
+            fp.mesh.position.y += (fp.targetY - fp.mesh.position.y) * Math.min(1, sec * 14);
+            if (!fp.landed && Math.abs(fp.mesh.position.y - fp.targetY) < 0.08) {
+              fp.landed = true;
+              if (endingSlamCount < 3) {
+                endingSlamCount += 1;
+                sound.playStampSlam();
+              }
+            }
+          }
+        }
+
+        // 巨大ハンコ「明日の業務量 ×200%」ドスン！
+        if (endingStamp) {
+          const stampP = Math.min(1, Math.max(0, (cutT - 0.42) / 0.25));
+          const easeStamp = 1 - Math.pow(1 - stampP, 3);
+          endingStamp.position.y = 6.2 - (6.2 - 3.35) * easeStamp;
+        }
       } else {
-        // ED5: 始末書1000枚 — 再びデスクに座らされうなだれる＋赤青警告ライト点滅
-        salaryman.root.position.set(0, -0.18, JUDGE_Z);
+        // ED5: 始末書1000枚 — 上司が腕組み仁王立ちで怒りマーク連発説教＋始末書タワーがニョキニョキ積み上がる＋主人公ガクブル！
+        const tremble = getOptions().reducedMotion ? 0 : Math.sin(now * 0.065) * 0.05;
+        salaryman.root.position.set(tremble, -0.18, JUDGE_Z);
         salaryman.root.rotation.set(0, Math.PI, 0);
         salaryman.pelvis.position.y = 0.72;
-        salaryman.torso.rotation.set(0.34 + Math.sin(now * 0.004) * 0.05, 0, 0);
-        salaryman.head.rotation.set(0.36, 0, 0);
+        salaryman.torso.rotation.set(0.42 + Math.sin(now * 0.015) * 0.04, 0, tremble * 1.4);
+        salaryman.head.rotation.set(0.4, 0, 0);
         salaryman.leftLeg.rotation.set(-1.38, 0, 0);
         salaryman.rightLeg.rotation.set(-1.38, 0, 0);
-        salaryman.leftArm.rotation.set(-1.05, 0, 0.15);
-        salaryman.rightArm.rotation.set(-1.05, 0, -0.15);
+        // 両手で頭を抱えてガクブル！
+        salaryman.leftArm.rotation.set(-2.25, 0, -0.45);
+        salaryman.rightArm.rotation.set(-2.25, 0, 0.45);
+
+        if (endingBoss) {
+          // 腕組み仁王立ち＆説教ボブ＆怒りマーク脈動
+          endingBoss.pelvis.position.y = 0.85 + Math.abs(Math.sin(now * 0.016)) * 0.06;
+          endingBoss.torso.rotation.x = 0.14 + Math.sin(now * 0.016) * 0.08;
+          endingBoss.leftArm.rotation.set(-1.15, 0, -0.75);
+          endingBoss.rightArm.rotation.set(-1.15, 0, 0.75);
+          const angerScale = 0.42 + Math.abs(Math.sin(now * 0.018)) * 0.22;
+          endingBoss.angerSprite.scale.set(angerScale, angerScale, 1);
+        }
+
+        // 始末書タワー6本がニョキニョキ積み上がる！
+        for (const tower of endingApologyTowers) {
+          if (edElapsed >= tower.delayMs) {
+            const tp = Math.min(1, (edElapsed - tower.delayMs) / 420);
+            const easeTower = 1 - Math.pow(1 - tp, 3);
+            tower.group.scale.y = Math.max(0.05, easeTower);
+          }
+        }
+
         if (endingWarnRed && endingWarnBlue) {
-          const flash = Math.sin(now * 0.012) > 0;
-          endingWarnRed.intensity = flash ? 6.0 : 0.4;
-          endingWarnBlue.intensity = flash ? 0.4 : 6.0;
+          if (getOptions().reducedMotion) {
+            endingWarnRed.intensity = 2.4;
+            endingWarnBlue.intensity = 2.4;
+          } else {
+            const flash = Math.sin(now * 0.012) > 0;
+            endingWarnRed.intensity = flash ? 6.0 : 0.4;
+            endingWarnBlue.intensity = flash ? 0.4 : 6.0;
+          }
         }
       }
 
-      camera.position.lerp(activeFinishCamPos, 0.08);
-      currentCamLook.lerp(activeFinishCamLook, 0.08);
+      if (camShakeMs > 0 && !getOptions().reducedMotion) {
+        camShakeMs -= dt;
+        camera.position.set(
+          activeFinishCamPos.x + (Math.random() - 0.5) * camShakeIntensity * 2,
+          activeFinishCamPos.y + (Math.random() - 0.5) * camShakeIntensity * 1.4,
+          activeFinishCamPos.z,
+        );
+      } else {
+        camera.position.lerp(activeFinishCamPos, 0.1);
+      }
+      currentCamLook.lerp(activeFinishCamLook, 0.1);
       camera.lookAt(currentCamLook);
     }
 

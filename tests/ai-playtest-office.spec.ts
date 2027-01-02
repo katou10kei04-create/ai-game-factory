@@ -79,13 +79,14 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
     await page.goto('/?game=office-smash-beat&testMode=1');
     await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'title');
 
-    // スタート後、一切壊さずにそのまま歩き切る
+    // スタート後、一切壊さずにそのまま歩き切る（カットシーン → リザルト遷移）
     await page.locator('#osb3d-start-btn').click();
     await page.waitForFunction(
       () =>
         window.__GAME_STATE__?.phase === 'gameover' &&
-        window.__GAME_STATE__?.custom?.cleared === true,
-      { timeout: 8_000 },
+        window.__GAME_STATE__?.custom?.cleared === true &&
+        window.__GAME_STATE__?.custom?.endingAnimPhase === 'result',
+      { timeout: 10_000 },
     );
 
     const custom = await page.evaluate(() => window.__GAME_STATE__?.custom ?? {});
@@ -203,6 +204,17 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
       await page.mouse.up();
       feverScrubHeld = false;
     }
+
+    // 3Dエンディングカットシーン（上司打ち上げ）→ リザルト表示遷移を確認
+    const cutscenePhaseSeen = await page.evaluate(
+      () => window.__GAME_STATE__?.custom?.endingAnimPhase,
+    );
+    expect(['cutscene', 'result']).toContain(cutscenePhaseSeen);
+
+    await page.waitForFunction(
+      () => window.__GAME_STATE__?.custom?.endingAnimPhase === 'result',
+      { timeout: 6_000 },
+    );
 
     const finalState = await page.evaluate(() => window.__GAME_STATE__);
     const custom = finalState?.custom ?? {};
