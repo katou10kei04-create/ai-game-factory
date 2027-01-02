@@ -108,8 +108,15 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（不気味な谷3D＆
     await page.waitForFunction(
       () =>
         window.__GAME_STATE__?.phase === 'gameover' &&
-        window.__GAME_STATE__?.custom?.endingAnimPhase === 'result',
+        window.__GAME_STATE__?.custom?.endingAnimPhase === 'cutscene',
       { timeout: 6_000 },
+    );
+    await expect(page.locator('#agf-share-overlay')).toBeHidden();
+    await expect(page.locator('#osb3d-ending-next-btn')).toBeVisible({ timeout: 5_000 });
+    await page.locator('#osb3d-ending-next-btn').click();
+    await page.waitForFunction(
+      () => window.__GAME_STATE__?.custom?.endingAnimPhase === 'result',
+      { timeout: 5_000 },
     );
 
     const custom = await page.evaluate(() => window.__GAME_STATE__?.custom ?? {});
@@ -130,14 +137,21 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（不気味な谷3D＆
     await page.goto('/?game=office-smash-beat&testMode=1');
     await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'title');
 
-    // スタート後、一切壊さずにそのまま歩き切る（カットシーン → リザルト遷移）
+    // スタート後、一切壊さずにそのまま歩き切る（カットシーン → 「結果・スコアを見る」ボタン → リザルト遷移）
     await page.locator('#osb3d-start-btn').click();
     await page.waitForFunction(
       () =>
         window.__GAME_STATE__?.phase === 'gameover' &&
         window.__GAME_STATE__?.custom?.cleared === true &&
-        window.__GAME_STATE__?.custom?.endingAnimPhase === 'result',
+        window.__GAME_STATE__?.custom?.endingAnimPhase === 'cutscene',
       { timeout: 10_000 },
+    );
+    await expect(page.locator('#agf-share-overlay')).toBeHidden();
+    await expect(page.locator('#osb3d-ending-next-btn')).toBeVisible({ timeout: 5_000 });
+    await page.locator('#osb3d-ending-next-btn').click();
+    await page.waitForFunction(
+      () => window.__GAME_STATE__?.custom?.endingAnimPhase === 'result',
+      { timeout: 5_000 },
     );
 
     const custom = await page.evaluate(() => window.__GAME_STATE__?.custom ?? {});
@@ -291,12 +305,16 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（不気味な谷3D＆
       feverScrubHeld = false;
     }
 
-    // 3Dエンディングカットシーン（上司打ち上げ）→ リザルト表示遷移を確認
-    const cutscenePhaseSeen = await page.evaluate(
-      () => window.__GAME_STATE__?.custom?.endingAnimPhase,
+    // 3Dエンディングカットシーン（自動遷移せずスコアボード重なりゼロ）→ 「▶ 結果・スコアを見る」ボタンでリザルト表示遷移を確認
+    await page.waitForFunction(
+      () =>
+        window.__GAME_STATE__?.phase === 'gameover' &&
+        window.__GAME_STATE__?.custom?.endingAnimPhase === 'cutscene',
+      { timeout: 5_000 },
     );
-    expect(['cutscene', 'result']).toContain(cutscenePhaseSeen);
-
+    await expect(page.locator('#agf-share-overlay')).toBeHidden();
+    await expect(page.locator('#osb3d-ending-next-btn')).toBeVisible({ timeout: 5_000 });
+    await page.locator('#osb3d-ending-next-btn').click();
     await page.waitForFunction(
       () => window.__GAME_STATE__?.custom?.endingAnimPhase === 'result',
       { timeout: 6_000 },

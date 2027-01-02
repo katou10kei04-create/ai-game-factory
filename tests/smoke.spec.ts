@@ -453,13 +453,21 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
       await page.mouse.up();
     }
 
-    // 2.5秒短縮クリア → 3Dエンディングカットシーン → リザルト遷移を待機
+    // 2.5秒短縮クリア → 3Dエンディングカットシーン（この間スコアボードは絶対に重ならない！）→ ボタン押下でリザルト遷移
     await page.waitForFunction(
       () =>
         window.__GAME_STATE__?.phase === 'gameover' &&
         window.__GAME_STATE__?.custom?.cleared === true &&
-        window.__GAME_STATE__?.custom?.endingAnimPhase === 'result',
+        window.__GAME_STATE__?.custom?.endingAnimPhase === 'cutscene',
       { timeout: 10_000 },
+    );
+    await expect(page.locator('#agf-share-overlay')).toBeHidden();
+    await expect(page.locator('#osb3d-gameover')).toBeHidden();
+    await expect(page.locator('#osb3d-ending-next-btn')).toBeVisible({ timeout: 5_000 });
+    await page.locator('#osb3d-ending-next-btn').click();
+    await page.waitForFunction(
+      () => window.__GAME_STATE__?.custom?.endingAnimPhase === 'result',
+      { timeout: 5_000 },
     );
 
     const endState = await page.evaluate(() => window.__GAME_STATE__?.custom ?? {});

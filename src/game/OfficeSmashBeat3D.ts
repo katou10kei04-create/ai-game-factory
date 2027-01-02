@@ -31,6 +31,8 @@ const INTRO_DURATION_MS = 1_750;
 const TEST_INTRO_DURATION_MS = 250;
 const ENDING_CUTSCENE_MS = 2_250;
 const TEST_ENDING_CUTSCENE_MS = 350;
+const ENDING_NEXT_DELAY_MS = 1_200;
+const TEST_ENDING_NEXT_DELAY_MS = 250;
 const RUSH_DURATION_MS = 1_800;
 const TEST_RUSH_DURATION_MS = 650;
 const OTSUBONE_TRIGGER_MS: ReadonlyArray<number> = [10_800, 21_800];
@@ -608,23 +610,25 @@ function buildIntroDeskSet(): {
     deskGroup.add(leg);
   }
 
-  // デスク上のPCモニター（光る画面）＋キーボード＋山積み書類
+  // デスク上のPCモニター（主人公の顔と上半身を隠さないよう左脇へオフセット配置）＋キーボード＋山積み書類
   const monitor = new THREE.Mesh(
-    new THREE.BoxGeometry(1.0, 0.62, 0.08),
+    new THREE.BoxGeometry(0.66, 0.44, 0.07),
     new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.5, roughness: 0.3 }),
   );
-  monitor.position.set(0, 1.4, -1.05);
+  monitor.position.set(-0.68, 1.2, -0.92);
+  monitor.rotation.y = 0.38;
   deskGroup.add(monitor);
 
   const screen = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.88, 0.5),
+    new THREE.PlaneGeometry(0.56, 0.36),
     new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x0284c7,
       emissiveIntensity: 0.9,
     }),
   );
-  screen.position.set(0, 1.4, -1.0);
+  screen.position.set(-0.66, 1.2, -0.88);
+  screen.rotation.y = 0.38;
   deskGroup.add(screen);
 
   const kb = new THREE.Mesh(
@@ -635,10 +639,10 @@ function buildIntroDeskSet(): {
   deskGroup.add(kb);
 
   const paperStack = new THREE.Mesh(
-    new THREE.BoxGeometry(0.42, 0.35, 0.34),
+    new THREE.BoxGeometry(0.38, 0.26, 0.3),
     new THREE.MeshStandardMaterial({ color: 0xf8fafc }),
   );
-  paperStack.position.set(0.72, 1.14, -0.78);
+  paperStack.position.set(0.74, 1.1, -0.82);
   paperStack.rotation.y = 0.22;
   deskGroup.add(paperStack);
 
@@ -658,13 +662,16 @@ function buildIntroDeskSet(): {
   base.position.y = 0.04;
   chairGroup.add(base);
 
-  // 頭上に漂う社会人ストレス吹き出し（見切れずコンパクトに配置）
+  // 頭上に漂う社会人ストレス吹き出し（画面枠内にスッキリ収まるサイズ＆位置）
   const b1 = createStressBubbleSprite('📝 仕様変更です', '#38bdf8');
-  b1.position.set(-0.75, 2.15, 0.05);
+  b1.scale.set(0.82, 0.25, 1);
+  b1.position.set(-0.62, 2.04, 0.15);
   const b2 = createStressBubbleSprite('💬 急ぎでお願い', '#f43f5e');
-  b2.position.set(0.75, 2.35, -0.15);
+  b2.scale.set(0.82, 0.25, 1);
+  b2.position.set(0.62, 2.12, 0.05);
   const b3 = createStressBubbleSprite('📅 金曜18時MTG', '#e879f9');
-  b3.position.set(0.0, 2.68, -0.35);
+  b3.scale.set(0.82, 0.25, 1);
+  b3.position.set(0.0, 2.38, -0.1);
   deskGroup.add(b1, b2, b3);
 
   return { deskGroup, chairGroup, bubbles: [b1, b2, b3] };
@@ -1016,6 +1023,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const roundDurationMs = testMode ? TEST_DURATION_MS : NORMAL_DURATION_MS;
   const introDurationMs = testMode ? TEST_INTRO_DURATION_MS : INTRO_DURATION_MS;
   const endingCutsceneDurationMs = testMode ? TEST_ENDING_CUTSCENE_MS : ENDING_CUTSCENE_MS;
+  const endingNextDelayMs = testMode ? TEST_ENDING_NEXT_DELAY_MS : ENDING_NEXT_DELAY_MS;
   const otsuboneWarnDurationMs = testMode ? TEST_OTSUBONE_WARN_MS : OTSUBONE_WARN_MS;
   const otsuboneWatchDurationMs = testMode ? TEST_OTSUBONE_WATCH_MS : OTSUBONE_WATCH_MS;
   const telemetry = new TelemetryClient(GAME_ID);
@@ -1100,6 +1108,10 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         <div class="osb3d-cutscene-quote" id="osb3d-cutscene-quote">上司「おい待てェェェ！！」</div>
       </div>
 
+      <div class="osb3d-ending-next-wrap osb3d-hidden" id="osb3d-ending-next-wrap">
+        <button type="button" class="osb3d-ending-next-btn" id="osb3d-ending-next-btn">▶ 結果・スコアを見る</button>
+      </div>
+
       <div class="osb3d-fever-banner osb3d-hidden" id="osb3d-fever-banner">
         🔥 FEVER!! 長押しグリグリで両側連続なぎ払い!! (×2.5) 🔥
       </div>
@@ -1122,17 +1134,18 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         <span class="osb3d-telop-text" id="osb3d-telop-text"></span>
       </div>
 
-      <div class="osb3d-overlay osb3d-overlay-bottom" id="osb3d-title">
-        <div class="osb3d-card osb3d-title-card-compact">
-          <div class="osb3d-kicker">THREE.JS 3D / 不気味な谷3D / 6種マルチED</div>
+      <div class="osb3d-overlay osb3d-title-split" id="osb3d-title">
+        <div class="osb3d-title-top">
+          <div class="osb3d-kicker">THREE.JS 3D / PS1風ホラーコメディ / 全6種ED</div>
           <h2>OFFICE SMASH BEAT 3D</h2>
-          <p class="osb3d-desc">
-            左右は<strong>タップ</strong>、真ん中大物は<strong>2カメ連打</strong>！<br/>
-            <strong>お局が睨んだらピタッと止まれ</strong>（動くと即ED6…）
-          </p>
-          <div class="osb3d-best" id="osb3d-title-best"></div>
-          <div class="osb3d-dex-box" id="osb3d-title-dex"></div>
-          <button type="button" class="osb3d-cta-btn" id="osb3d-start-btn">▶ タップ / SPACE で限界突破（破壊開始）</button>
+        </div>
+        <div class="osb3d-title-bottom">
+          <div class="osb3d-title-telop">左右タップ粉砕 ／ 真ん中2カメ連打 ／ お局が睨んだら止まれ！</div>
+          <button type="button" class="osb3d-cta-btn" id="osb3d-start-btn">▶ スタート（タップ / SPACE）</button>
+          <div class="osb3d-title-meta-row">
+            <span class="osb3d-title-dex-pill" id="osb3d-title-dex">📖 ED図鑑：0 / 6 解放</span>
+            <span class="osb3d-title-best-inline" id="osb3d-title-best"></span>
+          </div>
         </div>
       </div>
 
@@ -1178,6 +1191,8 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const endingCutsceneHudEl = root.querySelector<HTMLElement>('#osb3d-ending-cutscene-hud')!;
   const cutscenePillEl = root.querySelector<HTMLElement>('#osb3d-cutscene-pill')!;
   const cutsceneQuoteEl = root.querySelector<HTMLElement>('#osb3d-cutscene-quote')!;
+  const endingNextWrapEl = root.querySelector<HTMLElement>('#osb3d-ending-next-wrap')!;
+  const endingNextBtn = root.querySelector<HTMLButtonElement>('#osb3d-ending-next-btn')!;
   const feverBannerEl = root.querySelector<HTMLElement>('#osb3d-fever-banner')!;
   const centerFxEl = root.querySelector<HTMLElement>('#osb3d-center-fx')!;
   const comboBoxEl = root.querySelector<HTMLElement>('#osb3d-combo-box')!;
@@ -1216,9 +1231,9 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     0.1,
     120,
   );
-  // タイトル画面カメラ：PS1粗画質リアル寄り主人公の顔がタイトルカード上の空きスペースにクッキリ映る斜め前アングル
-  const titleCamPos = new THREE.Vector3(1.05, 1.85, -1.62);
-  const titleCamLook = new THREE.Vector3(0.0, 1.08, 0.45);
+  // タイトル画面カメラ：デスクワーク中のPS1限界社会人（顔・上半身・キーボードを叩く両手）が中央にハッキリ正面〜斜め前から映るアングル
+  const titleCamPos = new THREE.Vector3(0.45, 1.76, -2.18);
+  const titleCamLook = new THREE.Vector3(0.0, 1.18, 0.35);
   const chaseCamPos = new THREE.Vector3(0, 3.35, 6.2);
   const chaseCamLook = new THREE.Vector3(0, 1.15, -9.0);
   // 2カメ横アングル（側面から左に主人公・右に巨大備品が横並び対峙する映画的構図）
@@ -1578,6 +1593,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   let phase: GamePhase = 'title';
   let subPhase: SubPhase = 'title';
   let endingAnimPhase: EndingAnimPhase = 'none';
+  let endingNextReady = false;
   let endingStartedAtMs = 0;
   let endingTwinklePlayed = false;
   let endingTrailAccumMs = 0;
@@ -1666,11 +1682,11 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
   const refreshTitleBest = () => {
     if (saveData.bestYen > 0) {
-      titleBestEl.innerHTML = `自己ベスト: <strong>${formatYen(saveData.bestYen)}</strong> / 累計破壊額: ${formatYen(saveData.totalDestroyedYen)}`;
+      titleBestEl.textContent = `BEST ${formatYen(saveData.bestYen)}`;
     } else {
-      titleBestEl.textContent = '30秒で3Dオフィスをぶっ壊せ！全6種エンディング収集対応';
+      titleBestEl.textContent = '30秒でオフィスをぶっ壊せ！';
     }
-    titleDexEl.innerHTML = renderEndingDexHtml(saveData.unlockedEndings);
+    titleDexEl.textContent = `📖 ED図鑑：${saveData.unlockedEndings.length} / ${OFFICE_ENDINGS.length} 解放`;
   };
   refreshTitleBest();
 
@@ -2603,6 +2619,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         endingId: currentEnding?.id ?? null,
         endingTitle: currentEnding?.fullTitle ?? null,
         endingAnimPhase,
+        endingNextReady,
         unlockedEndingsCount: saveData.unlockedEndings.length,
         unlockedEndings: [...saveData.unlockedEndings],
         feverGauge,
@@ -3312,8 +3329,10 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const revealEndingResult = () => {
     if (endingAnimPhase === 'result' || !pendingShareInfo) return;
     endingAnimPhase = 'result';
+    endingNextReady = false;
     gameOverAtMs = performance.now();
     endingCutsceneHudEl.classList.add('osb3d-hidden');
+    endingNextWrapEl.classList.add('osb3d-hidden');
     telopEl.classList.add('osb3d-hidden');
     overOverlay.classList.remove('osb3d-hidden');
     playFinishCelebration1300ms();
@@ -3346,9 +3365,13 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     phase = 'gameover';
     subPhase = 'gameover';
     endingAnimPhase = 'cutscene';
+    endingNextReady = false;
     endingStartedAtMs = performance.now();
     cleared = true;
     gameOverAtMs = endingStartedAtMs;
+    hideShareOverlay();
+    overOverlay.classList.add('osb3d-hidden');
+    endingNextWrapEl.classList.add('osb3d-hidden');
     hudEl.classList.add('osb3d-hidden');
     feverBannerEl.classList.add('osb3d-hidden');
     flipCutinEl.classList.add('osb3d-hidden');
@@ -3438,7 +3461,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       'otsubone-endless-lecture': ['ホラー', 'お局に見つかり給湯室3時間確定…', 'crimson'],
     };
     const [eTag, eMsg, eStyle] = endingTelops[ending.id];
-    showTelop(eTag, eMsg, eStyle, endingCutsceneDurationMs + 200, 3);
+    showTelop(eTag, eMsg, eStyle, Math.max(900, endingNextDelayMs - 100), 3);
 
     if (
       ending.id === 'legendary-clockout' ||
@@ -3512,6 +3535,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     phase = 'playing';
     subPhase = 'intro';
     endingAnimPhase = 'none';
+    endingNextReady = false;
     pendingShareInfo = null;
     introStartedAtMs = performance.now();
     score = 0;
@@ -3571,6 +3595,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     titleOverlay.classList.add('osb3d-hidden');
     overOverlay.classList.add('osb3d-hidden');
     endingCutsceneHudEl.classList.add('osb3d-hidden');
+    endingNextWrapEl.classList.add('osb3d-hidden');
     feverBannerEl.classList.add('osb3d-hidden');
     flipCutinEl.classList.add('osb3d-hidden');
     animeCutinEl.classList.add('osb3d-hidden');
@@ -3613,8 +3638,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     }
     if (phase === 'gameover') {
       if (endingAnimPhase === 'cutscene') {
-        const skipGuard = testMode ? 0 : 250;
-        if (performance.now() - endingStartedAtMs >= skipGuard) {
+        if (endingNextReady) {
           revealEndingResult();
         }
         return;
@@ -3652,6 +3676,12 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     handlePrimaryAction();
   });
 
+  endingNextBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+  endingNextBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    revealEndingResult();
+  });
+
   let pointerActive = false;
   let activePointerId = -1;
   let dragStartX = 0;
@@ -3669,8 +3699,15 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     if (target?.closest('button, a')) return;
     sound.unlock();
 
-    if (phase === 'title' || phase === 'gameover') {
+    if (phase === 'title') {
       handlePrimaryAction();
+      return;
+    }
+    if (phase === 'gameover') {
+      // エンディング鑑賞中は誤タップによる自動遷移を防ぎ、明示ボタン「▶ 結果・スコアを見る」で進行する
+      if (endingAnimPhase === 'result') {
+        handlePrimaryAction();
+      }
       return;
     }
     if (subPhase !== 'walking') return;
@@ -4248,20 +4285,23 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       }
     }
 
-    // 4. 30秒完走：全5種エンディング別の3Dショートカットシーン＆ループ余韻アニメーション！
+    // 4. 30秒完走／お局捕獲：全6種エンディング別の3Dショートカットシーン＆ループ余韻アニメーション！
+    // 自動遷移を廃止し、約1.2秒後（testMode 0.25秒後）に「▶ 結果・スコアを見る」ボタンを表示して明示的に進行させる。
     if (subPhase === 'gameover') {
       const edId = currentEnding?.id ?? 'legendary-clockout';
       const edElapsed = Math.max(0, now - endingStartedAtMs);
 
-      if (endingAnimPhase === 'cutscene' && edElapsed >= endingCutsceneDurationMs) {
-        revealEndingResult();
+      if (endingAnimPhase === 'cutscene' && !endingNextReady && edElapsed >= endingNextDelayMs) {
+        endingNextReady = true;
+        endingNextWrapEl.classList.remove('osb3d-hidden');
+        syncHudAndState();
       }
 
-      // カットシーン進行度（0..1）＆リザルト表示後のループ余韻用サイクル（0..1）
+      // カットシーン進行度（0..1）＆ループ余韻用サイクル（0..1）
       const cutT = Math.min(1, edElapsed / Math.max(1, endingCutsceneDurationMs));
       const loopCycleMs = 3400;
       const launchT =
-        endingAnimPhase === 'cutscene'
+        edElapsed < endingCutsceneDurationMs
           ? cutT
           : ((edElapsed - endingCutsceneDurationMs) % loopCycleMs) / loopCycleMs;
 
