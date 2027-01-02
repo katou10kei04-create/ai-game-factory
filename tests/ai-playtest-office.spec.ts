@@ -183,8 +183,8 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
         continue;
       }
 
-      if (feverActive && !isCenter) {
-        // FEVER中は長押しグリグリ連続なぎ払い！
+      if (feverActive) {
+        // FEVER中は真ん中大物接近中も含め長押しグリグリ連続なぎ払い（真ん中対象は1カメ対象外のため誤破壊されず2カメへ突入する！）
         if (!feverScrubHeld) {
           await page.mouse.move(cx - 70, cy);
           await page.mouse.down();
@@ -260,6 +260,7 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
           centerTargetsSmashed: custom.centerTargetsSmashed,
           colleaguesLaunched: custom.colleaguesLaunched,
           lastTelopText: custom.lastTelopText,
+          lastCutinText: custom.lastCutinText,
           destroyedCount: custom.destroyedCount,
           perfects: custom.perfects,
           goods: custom.goods,
@@ -282,6 +283,7 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
     expect((custom.centerTargetsSmashed as number) ?? 0).toBe(3);
     expect((custom.colleaguesLaunched as number) ?? 0).toBeGreaterThanOrEqual(5);
     expect(String(custom.lastTelopText ?? '').length).toBeGreaterThan(0);
+    expect(String(custom.lastCutinText ?? '').length).toBeGreaterThan(0);
     expect((custom.feverCount as number) ?? 0).toBeGreaterThanOrEqual(1);
     expect(usedFeverScrub).toBe(true);
     expect(custom.endingId).toBe('space-table-flip');

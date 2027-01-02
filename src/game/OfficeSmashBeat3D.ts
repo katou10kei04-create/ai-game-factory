@@ -36,11 +36,11 @@ const BEAT_MS = 60_000 / BPM; // 約 483.87ms
 const NOTE_LEAD_MS = BEAT_MS * 3.2; // 約 1548ms（通路の奥から主人公の横へ迫る時間）
 const FIRST_NOTE_MS = BEAT_MS * 2;
 
-const PERFECT_WINDOW_MS = 130;
-const FEVER_PERFECT_WINDOW_MS = 165;
-const GOOD_WINDOW_MS = 250;
-const TABLE_FLIP_WINDOW_MS = 285;
-const FEVER_SCRUB_WINDOW_MS = 310;
+const PERFECT_WINDOW_MS = 145;
+const FEVER_PERFECT_WINDOW_MS = 175;
+const GOOD_WINDOW_MS = 275;
+const TABLE_FLIP_WINDOW_MS = 305;
+const FEVER_SCRUB_WINDOW_MS = 320;
 const INPUT_BUFFER_MS = 150;
 const FEVER_DURATION_MS = 6_000;
 const DESTRUCTION_100_YEN = 10_000_000;
@@ -284,7 +284,8 @@ interface BeatNote3D {
   spec: OfficeTargetSpec;
   group: THREE.Group;
   bodyGroup: THREE.Group;
-  lockRing: THREE.Mesh;
+  hitGlow: THREE.Mesh;
+  labelSprite: THREE.Sprite;
   resolved: boolean;
 }
 
@@ -996,7 +997,8 @@ function buildOfficeMesh3D(
 ): {
   root: THREE.Group;
   body: THREE.Group;
-  lockRing: THREE.Mesh;
+  hitGlow: THREE.Mesh;
+  labelSprite: THREE.Sprite;
 } {
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -1285,19 +1287,18 @@ function buildOfficeMesh3D(
     }
   }
 
-  // 主人公と横切る瞬間に収束・発光する3Dロックオンリング
-  const lockRing = new THREE.Mesh(
-    new THREE.RingGeometry(isCenter ? 1.15 : 0.95, isCenter ? 1.55 : 1.24, 28),
+  // 地面の楽譜サークルを撤去し、当たり判定ゾーン進入時に備品本体がクッキリ発光するアクション用ハイライト枠を付与
+  const hitGlow = new THREE.Mesh(
+    new THREE.BoxGeometry(isCenter ? 2.45 : 1.95, isCenter ? 2.1 : 1.75, isCenter ? 1.85 : 1.35),
     new THREE.MeshBasicMaterial({
-      color: isCenter ? 0xfacc15 : accentEmissive,
-      side: THREE.DoubleSide,
+      color: isCenter ? 0xfacc15 : fever ? 0xfacc15 : 0x38bdf8,
+      wireframe: true,
       transparent: true,
-      opacity: isCenter ? 0.95 : 0.8,
+      opacity: isCenter ? 0.55 : 0,
     }),
   );
-  lockRing.rotation.x = -Math.PI / 2;
-  lockRing.position.y = 0.06;
-  root.add(lockRing);
+  hitGlow.position.y = isCenter ? 1.25 : 1.05;
+  root.add(hitGlow);
 
   if (isCenter) {
     // 真ん中大物ターゲット：1.25倍スケール＋オレンジ金の発光オーラリング
@@ -1307,7 +1308,7 @@ function buildOfficeMesh3D(
       new THREE.MeshBasicMaterial({
         color: 0xf97316,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.88,
       }),
     );
     auraRing.rotation.x = Math.PI / 2;
@@ -1315,11 +1316,11 @@ function buildOfficeMesh3D(
     body.add(auraRing);
   }
 
-  const label = createLabelSprite(spec, fever, isCenter);
-  label.position.set(0, isCenter ? 3.35 : spec.tier >= 4 ? 3.05 : 2.55, 0);
-  root.add(label);
+  const labelSprite = createLabelSprite(spec, fever, isCenter);
+  labelSprite.position.set(0, isCenter ? 3.35 : spec.tier >= 4 ? 3.05 : 2.55, 0);
+  root.add(labelSprite);
 
-  return { root, body, lockRing };
+  return { root, body, hitGlow, labelSprite };
 }
 
 /**
@@ -1380,6 +1381,11 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
       <div class="osb3d-flip-cutin osb3d-hidden" id="osb3d-flip-cutin">
         💥 ちゃぶ台返し！！ 💥
+      </div>
+
+      <div class="osb3d-cutin osb3d-cutin-rush osb3d-hidden" id="osb3d-cutin">
+        <span class="osb3d-cutin-icon" id="osb3d-cutin-icon">💢</span>
+        <span class="osb3d-cutin-text" id="osb3d-cutin-text">どけェェェ！！ 2CAM RUSH!!</span>
       </div>
 
       <div class="osb3d-center-swipe-prompt osb3d-hidden" id="osb3d-center-swipe-prompt">
@@ -1468,6 +1474,9 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const feverFillEl = root.querySelector<HTMLElement>('#osb3d-fever-fill')!;
   const introCutinEl = root.querySelector<HTMLElement>('#osb3d-intro-cutin')!;
   const flipCutinEl = root.querySelector<HTMLElement>('#osb3d-flip-cutin')!;
+  const animeCutinEl = root.querySelector<HTMLElement>('#osb3d-cutin')!;
+  const animeCutinIconEl = root.querySelector<HTMLElement>('#osb3d-cutin-icon')!;
+  const animeCutinTextEl = root.querySelector<HTMLElement>('#osb3d-cutin-text')!;
   const centerSwipePromptEl = root.querySelector<HTMLElement>('#osb3d-center-swipe-prompt')!;
   const rushHudEl = root.querySelector<HTMLElement>('#osb3d-rush-hud')!;
   const rushCountEl = root.querySelector<HTMLElement>('#osb3d-rush-count')!;
@@ -1614,7 +1623,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const CORRIDOR_SPACING = 7.4;
   const CORRIDOR_COUNT = 6;
   const corridorUnits: THREE.Group[] = [];
-  const rightSideIslands: THREE.Group[] = [];
+  const rightSideOccluders: THREE.Object3D[] = [rightWindowWall];
   const seatedColleagues: SeatedColleague[] = [];
   let flyingColleagues: FlyingColleague3D[] = [];
 
@@ -1688,6 +1697,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     lp.position.set(-5.5, 2.55, 0);
     const rp = new THREE.Mesh(pillarGeo, archMat);
     rp.position.set(5.5, 2.55, 0);
+    rightSideOccluders.push(rp);
     const beam = new THREE.Mesh(beamGeo, archMat);
     beam.position.set(0, 5.1, 0);
     const lightCenter = new THREE.Mesh(lightPanelGeo, ceilingLightMat);
@@ -1696,6 +1706,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     lightLeft.position.set(-3.4, 4.98, -CORRIDOR_SPACING * 0.45);
     const lightRight = new THREE.Mesh(lightPanelGeo, ceilingLightMat);
     lightRight.position.set(3.4, 4.98, -CORRIDOR_SPACING * 0.45);
+    rightSideOccluders.push(lightRight);
     unit.add(lp, rp, beam, lightCenter, lightLeft, lightRight);
 
     // 柱の内側に貼られた社内標語ポスター（「報連相」「残業ゼロ目標」「安全第一」「〆切厳守」）
@@ -1705,13 +1716,14 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     const rightPoster = new THREE.Mesh(posterGeo, posterMats[(i + 2) % posterMats.length]);
     rightPoster.position.set(5.31, 2.45, 0);
     rightPoster.rotation.y = -Math.PI / 2;
+    rightSideOccluders.push(rightPoster);
     unit.add(leftPoster, rightPoster);
 
     // 左右のオフィスデスク島（外側寄り配置で中央視界をスッキリ確保）
     for (const side of [-1, 1] as Array<-1 | 1>) {
       const islandContainer = new THREE.Group();
       unit.add(islandContainer);
-      if (side === 1) rightSideIslands.push(islandContainer);
+      if (side === 1) rightSideOccluders.push(islandContainer);
       const islandX = side * 3.85;
       const islandZ = -2.6;
 
@@ -1863,50 +1875,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     });
   };
 
-  // 主人公の左右横（z = JUDGE_Z）に配置された3D横切りジャッジリング
-  const judgeRingMat = new THREE.MeshStandardMaterial({
-    color: 0xf43f5e,
-    emissive: 0xf43f5e,
-    emissiveIntensity: 0.9,
-    metalness: 0.5,
-    roughness: 0.2,
-  });
-  const leftJudgePad = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.075, 12, 36), judgeRingMat);
-  leftJudgePad.rotation.x = Math.PI / 2;
-  leftJudgePad.position.set(-SIDE_LANE_X, 0.07, JUDGE_Z);
-  scene.add(leftJudgePad);
-
-  const rightJudgePad = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.075, 12, 36), judgeRingMat);
-  rightJudgePad.rotation.x = Math.PI / 2;
-  rightJudgePad.position.set(SIDE_LANE_X, 0.07, JUDGE_Z);
-  scene.add(rightJudgePad);
-
-  // 真ん中（中央）大物ターゲット専用の黄金ジャッジリング
-  const centerJudgeRingMat = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    emissive: 0xf97316,
-    emissiveIntensity: 1.15,
-    metalness: 0.6,
-    roughness: 0.2,
-    transparent: true,
-    opacity: 0.35,
-  });
-  const centerJudgePad = new THREE.Mesh(
-    new THREE.TorusGeometry(1.38, 0.095, 12, 36),
-    centerJudgeRingMat,
-  );
-  centerJudgePad.rotation.x = Math.PI / 2;
-  centerJudgePad.position.set(0, 0.08, JUDGE_Z);
-  scene.add(centerJudgePad);
-
-  const judgeLine = new THREE.Mesh(
-    new THREE.BoxGeometry(6.2, 0.04, 0.08),
-    new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.55 }),
-  );
-  judgeLine.position.set(0, 0.04, JUDGE_Z);
-  scene.add(judgeLine);
-
-  // 主人公＆タイトル用デスク席セット
+  // 主人公＆タイトル用デスク席セット（地面の楽譜サークル／ジャッジリングは撤去済み）
   const salaryman = buildSalaryman3D();
   salaryman.root.position.set(0, 0, JUDGE_Z);
   scene.add(salaryman.root);
@@ -1991,6 +1960,8 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   let rushPunchUpper = false;
   let rushCountAnim: Animation | null = null;
   let lastTelopText = '';
+  let lastCutinText = '';
+  let animeCutinTimeout = 0;
   let telopTimeout = 0;
   let telopPriority = 0;
   let telopExpiresAtMs = 0;
@@ -2018,7 +1989,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   let camShakeMs = 0;
   let camShakeIntensity = 0;
   let fovPunch = 0;
-  let judgePulseScale = 1;
   let smashSwingSide: -1 | 0 | 1 = 0;
   let smashSwingMs = 0;
   let tableFlipAnimMs = 0;
@@ -2084,10 +2054,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
   const setupEndingScene3D = (ending: OfficeEndingSpec) => {
     clearEndingProps();
-    leftJudgePad.visible = false;
-    rightJudgePad.visible = false;
-    centerJudgePad.visible = false;
-    judgeLine.visible = false;
     introDeskGroup.visible = false;
     introChairGroup.visible = false;
     endingTwinklePlayed = false;
@@ -2260,7 +2226,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
       // 超巨大ちゃぶ台（主人公がひっくり返して宇宙へ飛ばす）
       const giantTable = buildOfficeMesh3D(TARGET_TIERS[3][1], false);
-      giantTable.lockRing.visible = false;
+      giantTable.hitGlow.visible = false;
       giantTable.body.scale.setScalar(1.25);
       giantTable.body.position.set(0, 0.2, -1.2);
       endingPropsGroup.add(giantTable.body);
@@ -2284,7 +2250,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       ];
       floatKinds.forEach((spec, idx) => {
         const built = buildOfficeMesh3D(spec, false);
-        built.lockRing.visible = false;
+        built.hitGlow.visible = false;
         built.body.scale.setScalar(0.62);
         const angle = (idx / floatKinds.length) * Math.PI * 2 + 0.4;
         const baseY = 2.0 + (idx % 3) * 0.7;
@@ -2459,10 +2425,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     introChairGroup.visible = true;
     introChairGroup.position.set(0, 0, JUDGE_Z + 0.08);
     introChairGroup.rotation.set(0, 0, 0);
-    leftJudgePad.visible = false;
-    rightJudgePad.visible = false;
-    centerJudgePad.visible = false;
-    judgeLine.visible = false;
   };
 
   applySeatedPose(performance.now());
@@ -2477,6 +2439,10 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     if (telopTimeout) {
       window.clearTimeout(telopTimeout);
       telopTimeout = 0;
+    }
+    if (animeCutinTimeout) {
+      window.clearTimeout(animeCutinTimeout);
+      animeCutinTimeout = 0;
     }
   };
 
@@ -2608,6 +2574,41 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     if (trailPoints.length > 48) {
       trailPoints.splice(0, trailPoints.length - 48);
     }
+  };
+
+  const showAnimeCutin = (
+    icon: string,
+    text: string,
+    variant: 'rush' | 'fever' | 'flip',
+    durationMs = 520,
+  ) => {
+    lastCutinText = text;
+    animeCutinIconEl.textContent = icon;
+    animeCutinTextEl.textContent = text;
+    animeCutinEl.className = `osb3d-cutin osb3d-cutin-${variant}`;
+
+    if (getOptions().reducedMotion) {
+      animeCutinEl.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 120,
+        easing: 'ease-out',
+      });
+    } else {
+      animeCutinEl.animate(
+        [
+          { transform: 'translate(-50%, -50%) skewX(-10deg) scale(1.22)', opacity: 0.15 },
+          { transform: 'translate(-50%, -50%) skewX(-10deg) scale(1)', opacity: 1, offset: 0.18 },
+          { transform: 'translate(-50%, -50%) skewX(-10deg) scale(1.02)', opacity: 1, offset: 0.8 },
+          { transform: 'translate(-50%, -50%) skewX(-10deg) scale(0.92)', opacity: 0 },
+        ],
+        { duration: durationMs, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' },
+      );
+    }
+
+    if (animeCutinTimeout) window.clearTimeout(animeCutinTimeout);
+    animeCutinTimeout = window.setTimeout(() => {
+      animeCutinEl.classList.add('osb3d-hidden');
+      animeCutinTimeout = 0;
+    }, durationMs);
   };
 
   const showTableFlipCutin = () => {
@@ -2897,6 +2898,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         centerTargetsSmashed,
         colleaguesLaunched,
         lastTelopText,
+        lastCutinText,
         inputMode,
         cameraMode:
           subPhase === 'gameover'
@@ -2958,7 +2960,11 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         side = pattern[nextNoteIndex % pattern.length];
       }
 
-      const { root: noteGroup, body, lockRing } = buildOfficeMesh3D(spec, feverActive, isCenter);
+      const { root: noteGroup, body, hitGlow, labelSprite } = buildOfficeMesh3D(
+        spec,
+        feverActive,
+        isCenter,
+      );
       noteGroup.position.set(isCenter ? 0 : side * SIDE_LANE_X, 0, SPAWN_Z);
       body.rotation.y = isCenter ? 0 : side === -1 ? 0.35 : -0.35;
       scene.add(noteGroup);
@@ -2972,7 +2978,8 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         spec,
         group: noteGroup,
         bodyGroup: body,
-        lockRing,
+        hitGlow,
+        labelSprite,
         resolved: false,
       });
       nextNoteIndex += 1;
@@ -2988,6 +2995,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     salaryman.feverAura.visible = true;
     sound.playFeverTrigger();
     triggerHaptic([30, 30, 60]);
+    showAnimeCutin('🔥', '理性リミッター解除！！ FEVER!!', 'fever', 540);
     showTelop(
       '超速報',
       feverCount % 2 === 1
@@ -3048,14 +3056,16 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     // 2カメ横アングルで見やすい対峙位置へスナップ（左に主人公 z=+0.5、右に巨大備品 z=-1.45）
     note.group.position.set(0, 0, JUDGE_Z - 1.95);
     note.bodyGroup.rotation.set(0, 0, 0);
+    note.hitGlow.visible = false;
     // ラッシュパネルと重ならないよう3Dラベルスプライトを一時非表示にし、パネル内に備品名を表示
-    for (const child of note.group.children) {
-      if (child instanceof THREE.Sprite) child.visible = false;
-    }
+    note.labelSprite.visible = false;
 
-    // 2カメ（+X側）の視界を遮る右窓壁＆右側手前デスクを一時非表示
-    rightWindowWall.visible = false;
-    for (const island of rightSideIslands) island.visible = false;
+    // 2カメ（+X側）の視界を遮る全オブジェクト（右窓壁・右柱・ポスター・右照明・右デスク島・他ノート・飛翔同僚）を完全非表示
+    for (const obj of rightSideOccluders) obj.visible = false;
+    for (const other of notes) {
+      if (other.id !== note.id) other.group.visible = false;
+    }
+    for (const fc of flyingColleagues) fc.group.visible = false;
     const rushKicker = rushHudEl.querySelector<HTMLElement>('.osb3d-rush-kicker');
     if (rushKicker) {
       rushKicker.textContent = `🎬 2CAM SLOW-MO RUSH!! — ${note.spec.icon} ${note.spec.label}`;
@@ -3067,6 +3077,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     updateRushUi();
 
     sound.playRushStart();
+    showAnimeCutin('💢', 'どけェェェ！！ 2CAM RUSH!!', 'rush', 520);
     if (!getOptions().reducedMotion) {
       fovPunch = 4.5;
       spawnShockwave3D(0, 0.3, JUDGE_Z - 1.95, 0xfacc15, 3.6, 420);
@@ -3079,8 +3090,9 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     rushNote = null;
     rushRemainingMs = 0;
     rushHudEl.classList.add('osb3d-hidden');
-    rightWindowWall.visible = true;
-    for (const island of rightSideIslands) island.visible = true;
+    for (const obj of rightSideOccluders) obj.visible = true;
+    for (const n of notes) n.group.visible = true;
+    for (const fc of flyingColleagues) fc.group.visible = true;
     if (subPhase === 'walking') {
       centerFxEl.classList.remove('osb3d-hidden');
       bottomHintEl.classList.remove('osb3d-hidden');
@@ -3167,6 +3179,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     if (isFlipFinish) {
       sound.playTableFlip(feverActive);
       showTableFlipCutin();
+      showAnimeCutin('💥', '超・ちゃぶ台返し炸裂！！', 'flip', 540);
       tableFlipAnimMs = 320;
       showTelop('超神業', '2カメ超ちゃぶ台返しフィニッシュ！！', 'gold', 1550, 3);
     } else {
@@ -3260,7 +3273,8 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     let nearestAbsDelta = Number.POSITIVE_INFINITY;
 
     for (const n of notes) {
-      if (n.resolved) continue;
+      // 真ん中大物（isCenter）は1カメ通常判定の対象外とし、100% 2カメ横アングル・ラッシュへ導く！
+      if (n.resolved || n.isCenter) continue;
       const absDelta = Math.abs(n.hitTimeMs - elapsedMs);
       if (absDelta < nearestAbsDelta) {
         nearestAbsDelta = absDelta;
@@ -3475,7 +3489,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       camShakeMs = isCenterSwipe || isTableFlip ? 220 : feverActive ? 150 : isPerfect ? 110 : 70;
       camShakeIntensity = isCenterSwipe || isTableFlip ? 0.25 : feverActive ? 0.2 : isPerfect ? 0.13 : 0.07;
       fovPunch = isCenterSwipe || isTableFlip ? 7.2 : feverActive ? 5.5 : isPerfect ? 3.8 : 2.0;
-      judgePulseScale = isCenterSwipe || isTableFlip ? 1.45 : 1.28;
     }
 
     const labelText = isCenterTap
@@ -3573,10 +3586,10 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     hudEl.classList.add('osb3d-hidden');
     feverBannerEl.classList.add('osb3d-hidden');
     flipCutinEl.classList.add('osb3d-hidden');
+    animeCutinEl.classList.add('osb3d-hidden');
     centerSwipePromptEl.classList.add('osb3d-hidden');
     rushHudEl.classList.add('osb3d-hidden');
-    rightWindowWall.visible = true;
-    for (const island of rightSideIslands) island.visible = true;
+    for (const obj of rightSideOccluders) obj.visible = true;
     rushActive = false;
     rushNote = null;
     centerFxEl.classList.add('osb3d-hidden');
@@ -3701,10 +3714,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     centerFxEl.classList.remove('osb3d-hidden');
     bottomHintEl.textContent = '👆 左右はタップ！真ん中大物は2カメ・スロー中にスワイプ連打！';
     bottomHintEl.classList.remove('osb3d-hidden');
-    leftJudgePad.visible = true;
-    rightJudgePad.visible = true;
-    centerJudgePad.visible = true;
-    judgeLine.visible = true;
 
     salaryman.root.position.set(0, 0, JUDGE_Z);
     salaryman.root.rotation.set(0, Math.PI, 0); // 通路の奥(-Z)を向いて歩く
@@ -3755,6 +3764,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     rushUsedTableFlip = false;
     pendingBufferedAction = null;
     lastTelopText = '';
+    lastCutinText = '';
     telopPriority = 0;
     telopExpiresAtMs = 0;
     finalSpurtTelopShown = false;
@@ -3784,10 +3794,10 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     endingCutsceneHudEl.classList.add('osb3d-hidden');
     feverBannerEl.classList.add('osb3d-hidden');
     flipCutinEl.classList.add('osb3d-hidden');
+    animeCutinEl.classList.add('osb3d-hidden');
     centerSwipePromptEl.classList.add('osb3d-hidden');
     rushHudEl.classList.add('osb3d-hidden');
-    rightWindowWall.visible = true;
-    for (const island of rightSideIslands) island.visible = true;
+    for (const obj of rightSideOccluders) obj.visible = true;
     hudEl.classList.add('osb3d-hidden');
     centerFxEl.classList.add('osb3d-hidden');
     bottomHintEl.classList.add('osb3d-hidden');
@@ -4236,9 +4246,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
             if (step === 0 || step === 2) sound.playBeatKick(feverActive);
             else sound.playBeatSnare(feverActive);
             sound.playBeatHiHat(step % 2 === 1);
-            if (!getOptions().reducedMotion) {
-              judgePulseScale = feverActive ? 1.24 : 1.14;
-            }
             nextBeatIndex += 1;
           }
 
@@ -4299,7 +4306,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
                     ? TABLE_FLIP_WINDOW_MS
                     : GOOD_WINDOW_MS;
               const ready = notes.some(
-                (n) => !n.resolved && Math.abs(n.hitTimeMs - elapsedMs) <= hitWin,
+                (n) => !n.resolved && !n.isCenter && Math.abs(n.hitTimeMs - elapsedMs) <= hitWin,
               );
               if (ready) {
                 const act = pendingBufferedAction.action;
@@ -4336,17 +4343,25 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
               centerApproaching = true;
             }
 
-            const proximity = Math.max(0, 1 - Math.abs(deltaMs) / 500);
-            n.lockRing.scale.setScalar(1.45 - proximity * 0.45);
-            (n.lockRing.material as THREE.MeshBasicMaterial).color.setHex(
-              n.isCenter
-                ? 0xfacc15
-                : Math.abs(deltaMs) <= PERFECT_WINDOW_MS
-                  ? 0xfef08a
-                  : feverActive
-                    ? 0xfacc15
-                    : n.spec.accentColor,
-            );
+            // 当たり判定ゾーン突入時の備品本体発光＆拡大パルス（地面サークルなしの直感アクション表現！）
+            const absDelta = Math.abs(deltaMs);
+            const inHitZone = !n.isCenter && absDelta <= GOOD_WINDOW_MS;
+            const isPerfectZone = !n.isCenter && absDelta <= PERFECT_WINDOW_MS;
+            const baseScale = n.isCenter ? 1.25 : 1.0;
+            if (inHitZone) {
+              const pulse = getOptions().reducedMotion ? 1.08 : 1.1 + Math.sin(now * 0.03) * 0.06;
+              n.bodyGroup.scale.setScalar(baseScale * pulse);
+              n.hitGlow.visible = true;
+              const glowMat = n.hitGlow.material as THREE.MeshBasicMaterial;
+              glowMat.color.setHex(isPerfectZone || feverActive ? 0xfacc15 : 0x38bdf8);
+              glowMat.opacity = isPerfectZone ? 0.58 : 0.36;
+              n.hitGlow.scale.setScalar(pulse * 1.08);
+              n.labelSprite.scale.set(2.95, 0.84, 1);
+            } else {
+              n.bodyGroup.scale.setScalar(baseScale);
+              n.hitGlow.visible = false;
+              n.labelSprite.scale.set(n.isCenter ? 3.2 : 2.65, n.isCenter ? 0.9 : 0.74, 1);
+            }
 
             if (deltaMs < -GOOD_WINDOW_MS) {
               n.resolved = true;
@@ -4358,10 +4373,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
           if (!rushActive) {
             centerSwipePromptEl.classList.toggle('osb3d-hidden', !centerApproaching);
-            centerJudgeRingMat.opacity = centerApproaching ? 0.92 : 0.22;
-            centerJudgePad.scale.setScalar(
-              centerApproaching ? judgePulseScale * 1.12 : 0.92,
-            );
 
             // 残り5秒ラストスパートテロップ
             if (
@@ -4777,13 +4788,11 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       feverLightRight.color.setHSL((hue + 0.35) % 1, 0.95, 0.58);
       ceilingLightMat.emissive.setHSL((hue + 0.12) % 1, 0.95, 0.58);
       ceilingLightMat.emissiveIntensity = 1.65;
-      judgeRingMat.emissive.setHex(0xfacc15);
     } else {
       feverLightLeft.color.setHex(0xf43f5e);
       feverLightRight.color.setHex(0xfacc15);
       ceilingLightMat.emissive.setHex(0x94a3b8);
       ceilingLightMat.emissiveIntensity = 0.52;
-      judgeRingMat.emissive.setHex(0xf43f5e);
     }
 
     // 吹っ飛んでいる3D同僚の物理アニメーション（バンザイ回転＆重力）
@@ -4805,11 +4814,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         fc.group.scale.setScalar(Math.max(0.05, remain / 0.25));
       }
     }
-
-    // 左右ジャッジリング脈動
-    judgePulseScale += (1 - judgePulseScale) * Math.min(1, sec * 12);
-    leftJudgePad.scale.setScalar(judgePulseScale);
-    rightJudgePad.scale.setScalar(judgePulseScale);
 
     // 物理吹っ飛び中の3Dターゲット更新（壁衝突／天井爆散）
     for (let i = launchedTargets.length - 1; i >= 0; i--) {
