@@ -1,11 +1,11 @@
 import * as THREE from 'three';
+import {
+  getPs1FabricTexture,
+  getPs1FaceTexture,
+  type Ps1FaceKind,
+} from './ps1Textures';
 
-export type UncannyFaceKind =
-  | 'salaryman'
-  | 'salaryman-mad'
-  | 'colleague'
-  | 'boss'
-  | 'otsubone';
+export type UncannyFaceKind = Ps1FaceKind;
 
 export interface UncannySalarymanRig {
   root: THREE.Group;
@@ -55,336 +55,134 @@ export interface UncannyColleagueParts {
   rightArm: THREE.Mesh;
 }
 
-const faceTexCache = new Map<UncannyFaceKind, THREE.CanvasTexture>();
-let sharedHeadGeo: THREE.SphereGeometry | null = null;
-let sharedFaceShellGeo: THREE.SphereGeometry | null = null;
+// PS1風カクカク・ローポリ頭蓋骨＆顔シェル（共有ジオメトリを1度だけ構築）
+let sharedSkullGeo: THREE.BufferGeometry | null = null;
+let sharedFaceGeo: THREE.BufferGeometry | null = null;
 let sharedNeckGeo: THREE.CylinderGeometry | null = null;
-let sharedEarGeo: THREE.SphereGeometry | null = null;
+let sharedEarGeo: THREE.BoxGeometry | null = null;
+let sharedNoseGeo: THREE.ConeGeometry | null = null;
 
-function getSharedHeadGeometries() {
-  if (!sharedHeadGeo) {
-    // わずかに縦長で人間比率からズレた不気味な卵型ヘッド
-    sharedHeadGeo = new THREE.SphereGeometry(0.245, 22, 18);
-    sharedHeadGeo.scale(0.92, 1.15, 0.96);
+function sculptPs1HeadVertices(geo: THREE.BufferGeometry): void {
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
 
-    // +Z正面にぴったり沿う歪みのない顔テクスチャー用シェル（phi=PI/2 が +Z 正面）
-    sharedFaceShellGeo = new THREE.SphereGeometry(
-      0.251,
-      20,
-      16,
-      Math.PI / 2 - 0.92,
-      1.84,
-      0.42,
-      Math.PI - 0.84,
+    // 1. リアル頭蓋骨の縦横比（やや細面・顎先をシャープに絞る）
+    x *= 0.86;
+    y *= 1.18;
+    z *= 0.94;
+
+    if (y < -0.02) {
+      // 下顎・顎先をキュッと細くカクカク造形
+      const jawT = Math.min(1, (-y - 0.02) / 0.22);
+      x *= 1 - jawT * 0.34;
+      z *= 1 - jawT * 0.14;
+      if (z > 0) z += jawT * 0.018;
+    }
+
+    // 2. 眼窩のわずかな落ちくぼみ（+Z正面の目元を少し引っ込める）
+    if (z > 0.1 && y > 0.0 && y < 0.085 && Math.abs(x) > 0.025 && Math.abs(x) < 0.12) {
+      z -= 0.016;
+    }
+
+    // 3. 鼻筋のわずかな盛り上がり
+    if (z > 0.12 && y > -0.06 && y < 0.045 && Math.abs(x) < 0.032) {
+      z += 0.024;
+    }
+
+    pos.setXYZ(i, x, y, z);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+}
+
+function getPs1HeadGeometries() {
+  if (!sharedSkullGeo) {
+    // 8角×6段のカクカクPS1頭蓋骨
+    sharedSkullGeo = new THREE.SphereGeometry(0.185, 8, 6);
+    sculptPs1HeadVertices(sharedSkullGeo);
+
+    // +Z正面の低分割フェイスパネル（64〜72px NearestFilter顔テクスチャーが立体的にハマる）
+    sharedFaceGeo = new THREE.SphereGeometry(
+      0.19,
+      8,
+      6,
+      Math.PI / 2 - 0.86,
+      1.72,
+      0.44,
+      Math.PI - 0.88,
     );
-    sharedFaceShellGeo.scale(0.92, 1.15, 0.96);
+    sculptPs1HeadVertices(sharedFaceGeo);
 
-    sharedNeckGeo = new THREE.CylinderGeometry(0.082, 0.095, 0.2, 12);
-    sharedEarGeo = new THREE.SphereGeometry(0.055, 10, 8);
-    sharedEarGeo.scale(0.45, 1.1, 0.72);
+    sharedNeckGeo = new THREE.CylinderGeometry(0.06, 0.072, 0.15, 6);
+    sharedEarGeo = new THREE.BoxGeometry(0.03, 0.085, 0.045);
+    // 立体的に突き出たPS1ローポリ鼻プリズム
+    sharedNoseGeo = new THREE.ConeGeometry(0.028, 0.078, 3);
   }
   return {
-    headGeo: sharedHeadGeo,
-    faceShellGeo: sharedFaceShellGeo!,
+    skullGeo: sharedSkullGeo,
+    faceGeo: sharedFaceGeo!,
     neckGeo: sharedNeckGeo!,
     earGeo: sharedEarGeo!,
+    noseGeo: sharedNoseGeo!,
   };
 }
 
-/**
- * プロシージャル高解像度 512×512「不気味な谷（Uncanny Valley）」顔テクスチャー生成＆キャッシュ
- * - 生々しい白目＋見開いた黒目（目が笑っていない）
- * - 目の下のクマ・薄いほうれい線・鼻筋の陰影・蝋人形っぽい肌艶
- */
-export function getUncannyFaceTexture(kind: UncannyFaceKind): THREE.CanvasTexture {
-  const cached = faceTexCache.get(kind);
-  if (cached) return cached;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-
-  // 1. 蝋人形風のやや青白いワックス肌ベース＆立体陰影
-  const baseTone =
-    kind === 'otsubone'
-      ? '#f3ded2'
-      : kind === 'boss'
-        ? '#ebc1a7'
-        : kind === 'colleague'
-          ? '#ecd3c3'
-          : '#f0d3c2';
-  const shadeTone =
-    kind === 'otsubone'
-      ? '#c8a79c'
-      : kind === 'boss'
-        ? '#be896d'
-        : '#bfa091';
-
-  const bgGrad = ctx.createRadialGradient(256, 224, 40, 256, 256, 290);
-  bgGrad.addColorStop(0, baseTone);
-  bgGrad.addColorStop(0.7, baseTone);
-  bgGrad.addColorStop(1, shadeTone);
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, 512, 512);
-
-  // ワックスのような不自然な額＆頬の光沢ハイライト
-  const drawWaxHighlight = (x: number, y: number, r: number, alpha: number) => {
-    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
-    g.addColorStop(0, `rgba(255, 250, 245, ${alpha})`);
-    g.addColorStop(1, 'rgba(255, 250, 245, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  };
-  drawWaxHighlight(256, 125, 76, 0.34);
-  drawWaxHighlight(168, 280, 48, 0.24);
-  drawWaxHighlight(344, 280, 48, 0.24);
-
-  // 2. 目の下の深いクマ（不気味な疲労感）
-  const bagAlpha =
-    kind === 'salaryman' || kind === 'salaryman-mad'
-      ? 0.42
-      : kind === 'colleague'
-        ? 0.32
-        : 0.26;
-  for (const ex of [176, 336]) {
-    const bagGrad = ctx.createRadialGradient(ex, 244, 6, ex, 244, 52);
-    bagGrad.addColorStop(0, `rgba(74, 56, 86, ${bagAlpha})`);
-    bagGrad.addColorStop(1, 'rgba(74, 56, 86, 0)');
-    ctx.fillStyle = bagGrad;
-    ctx.beginPath();
-    ctx.ellipse(ex, 246, 54, 24, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // 3. 妙に生々しい白目＋見開いた黒目（目が笑っていない）
-  const eyeY = 216;
-  const eyeW = kind === 'boss' || kind === 'otsubone' ? 46 : 44;
-  const eyeH = kind === 'salaryman-mad' || kind === 'otsubone' ? 27 : 23;
-  for (const ex of [176, 336]) {
-    // うっすら赤い目縁
-    ctx.fillStyle = 'rgba(138, 62, 62, 0.45)';
-    ctx.beginPath();
-    ctx.ellipse(ex, eyeY, eyeW + 4, eyeH + 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 生々しい白目（やや黄み〜充血がかった白）
-    ctx.fillStyle = '#f8f6f2';
-    ctx.beginPath();
-    ctx.ellipse(ex, eyeY, eyeW, eyeH, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 充血の細い血管
-    ctx.strokeStyle = 'rgba(185, 45, 55, 0.34)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(ex - eyeW + 5, eyeY + 2);
-    ctx.lineTo(ex - eyeW + 19, eyeY - 2);
-    ctx.moveTo(ex + eyeW - 5, eyeY + 3);
-    ctx.lineTo(ex + eyeW - 18, eyeY - 1);
-    ctx.stroke();
-
-    // 見開いた黒目（白目の中に浮くように小さめ〜中サイズで不気味さを強調）
-    const irisR = kind === 'otsubone' || kind === 'salaryman-mad' ? 14 : 16;
-    ctx.fillStyle = kind === 'otsubone' ? '#1e1624' : '#1b1411';
-    ctx.beginPath();
-    ctx.arc(ex, eyeY, irisR, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#040406';
-    ctx.beginPath();
-    ctx.arc(ex, eyeY, irisR * 0.56, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 蝋人形のような冷たい小さな点ハイライト
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(ex - 4.5, eyeY - 5, 3.4, 0, Math.PI * 2);
-    ctx.fill();
-
-    // くっきりした上まぶた線
-    ctx.strokeStyle = '#3a2722';
-    ctx.lineWidth = 4.2;
-    ctx.beginPath();
-    ctx.ellipse(ex, eyeY - 1, eyeW + 1, eyeH + 1, 0, Math.PI * 1.06, Math.PI * 1.94);
-    ctx.stroke();
-
-    // 二重まぶたの薄い折り目
-    ctx.strokeStyle = 'rgba(92, 58, 50, 0.5)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(ex, eyeY - 10, eyeW - 4, eyeH * 0.72, 0, Math.PI * 1.15, Math.PI * 1.85);
-    ctx.stroke();
-  }
-
-  // 4. 眉毛
-  ctx.strokeStyle = kind === 'boss' ? '#2c292b' : '#241a18';
-  ctx.lineCap = 'round';
-  if (kind === 'boss') {
-    ctx.lineWidth = 11;
-    ctx.beginPath();
-    ctx.moveTo(132, 162);
-    ctx.lineTo(222, 184);
-    ctx.moveTo(380, 162);
-    ctx.lineTo(290, 184);
-    ctx.stroke();
-  } else if (kind === 'otsubone') {
-    // 細く吊り上がった不気味なアーチ眉
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(132, 174);
-    ctx.quadraticCurveTo(176, 152, 222, 170);
-    ctx.moveTo(380, 174);
-    ctx.quadraticCurveTo(336, 152, 290, 170);
-    ctx.stroke();
-  } else {
-    ctx.lineWidth = 7.5;
-    ctx.beginPath();
-    ctx.moveTo(134, 172);
-    ctx.quadraticCurveTo(176, 164, 218, 174);
-    ctx.moveTo(378, 172);
-    ctx.quadraticCurveTo(336, 164, 294, 174);
-    ctx.stroke();
-  }
-
-  // 5. 鼻筋の陰影＋小鼻
-  ctx.strokeStyle = 'rgba(115, 76, 62, 0.45)';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(246, 228);
-  ctx.lineTo(239, 304);
-  ctx.moveTo(266, 228);
-  ctx.lineTo(273, 304);
-  ctx.stroke();
-  drawWaxHighlight(256, 272, 16, 0.35);
-
-  ctx.fillStyle = 'rgba(92, 54, 46, 0.55)';
-  ctx.beginPath();
-  ctx.ellipse(244, 310, 7, 4, 0.25, 0, Math.PI * 2);
-  ctx.ellipse(268, 310, 7, 4, -0.25, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 6. 薄いほうれい線（不気味なリアル感の要）
-  ctx.strokeStyle =
-    kind === 'boss' || kind === 'otsubone'
-      ? 'rgba(105, 62, 54, 0.55)'
-      : 'rgba(115, 76, 66, 0.34)';
-  ctx.lineWidth = kind === 'boss' || kind === 'otsubone' ? 4.5 : 3;
-  ctx.beginPath();
-  ctx.moveTo(212, 304);
-  ctx.quadraticCurveTo(188, 344, 184, 382);
-  ctx.moveTo(300, 304);
-  ctx.quadraticCurveTo(324, 344, 328, 382);
-  ctx.stroke();
-
-  // 7. 硬直した口元（キャラ別の不気味な表情）
-  if (kind === 'otsubone') {
-    // 張り付いた怖い微笑み（深いローズ口紅＋笑っていない目とのギャップ）
-    ctx.fillStyle = '#9f2a47';
-    ctx.beginPath();
-    ctx.moveTo(192, 368);
-    ctx.quadraticCurveTo(256, 404, 320, 368);
-    ctx.quadraticCurveTo(256, 382, 192, 368);
-    ctx.fill();
-    ctx.strokeStyle = '#5c1428';
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.moveTo(186, 364);
-    ctx.quadraticCurveTo(256, 402, 326, 364);
-    ctx.stroke();
-  } else if (kind === 'salaryman-mad') {
-    // キレた限界社会人：口角が不気味に上がり白い歯が並ぶ硬直笑顔
-    ctx.fillStyle = '#702028';
-    ctx.beginPath();
-    ctx.moveTo(186, 362);
-    ctx.quadraticCurveTo(256, 412, 326, 362);
-    ctx.quadraticCurveTo(256, 380, 186, 362);
-    ctx.fill();
-    ctx.fillStyle = '#f8f7f2';
-    ctx.beginPath();
-    ctx.moveTo(198, 368);
-    ctx.quadraticCurveTo(256, 396, 314, 368);
-    ctx.quadraticCurveTo(256, 380, 198, 368);
-    ctx.fill();
-  } else if (kind === 'boss') {
-    // ちょび髭＋しかめっ面
-    ctx.fillStyle = '#241e20';
-    ctx.fillRect(216, 326, 80, 16);
-    ctx.strokeStyle = '#5c2a24';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(204, 380);
-    ctx.quadraticCurveTo(256, 362, 308, 380);
-    ctx.stroke();
-  } else if (kind === 'colleague') {
-    // 虚無の半開き口
-    ctx.fillStyle = '#8b514e';
-    ctx.beginPath();
-    ctx.ellipse(256, 372, 34, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#3d1c1d';
-    ctx.beginPath();
-    ctx.ellipse(256, 372, 22, 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    // 通常主人公：張り付いた薄い真顔スマイル
-    ctx.strokeStyle = '#7a4542';
-    ctx.lineWidth = 4.5;
-    ctx.beginPath();
-    ctx.moveTo(198, 372);
-    ctx.quadraticCurveTo(256, 388, 314, 372);
-    ctx.stroke();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  faceTexCache.set(kind, tex);
-  return tex;
-}
-
-function createWaxSkinMat(colorHex: number): THREE.MeshStandardMaterial {
+function makePs1Mat(
+  colorOrHex: number,
+  map?: THREE.Texture,
+  roughness = 0.84,
+): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
-    color: colorHex,
-    roughness: 0.34,
-    metalness: 0.05,
+    color: colorOrHex,
+    map,
+    roughness,
+    metalness: 0.04,
+    flatShading: true,
   });
 }
 
-function buildUncannyHeadCore(
-  faceKind: UncannyFaceKind,
+function buildPs1HeadCore(
+  faceKind: Ps1FaceKind,
   skinColorHex: number,
 ): { head: THREE.Group; faceMat: THREE.MeshStandardMaterial; skinMat: THREE.MeshStandardMaterial } {
-  const { headGeo, faceShellGeo, neckGeo, earGeo } = getSharedHeadGeometries();
+  const { skullGeo, faceGeo, neckGeo, earGeo, noseGeo } = getPs1HeadGeometries();
   const head = new THREE.Group();
-  const skinMat = createWaxSkinMat(skinColorHex);
+  const skinMat = makePs1Mat(skinColorHex, undefined, 0.78);
 
-  // 細い首
+  // 細い角張った首
   const neck = new THREE.Mesh(neckGeo, skinMat);
-  neck.position.y = 0.06;
+  neck.position.y = 0.05;
   head.add(neck);
 
-  // わずかに縦長の卵型ベース頭部
-  const skull = new THREE.Mesh(headGeo, skinMat);
-  skull.position.y = 0.29;
+  // 低分割カクカク頭蓋骨
+  const skull = new THREE.Mesh(skullGeo, skinMat);
+  skull.position.y = 0.255;
   head.add(skull);
 
-  // 高解像度不気味顔シェル（+Z正面）
+  // 72×72 粗画質実写風顔シェル（NearestFilter＋flatShading）
   const faceMat = new THREE.MeshStandardMaterial({
-    map: getUncannyFaceTexture(faceKind),
-    roughness: 0.34,
-    metalness: 0.05,
+    map: getPs1FaceTexture(faceKind),
+    roughness: 0.76,
+    metalness: 0.04,
+    flatShading: true,
   });
-  const faceShell = new THREE.Mesh(faceShellGeo, faceMat);
-  faceShell.position.y = 0.29;
-  head.add(faceShell);
+  const faceMesh = new THREE.Mesh(faceGeo, faceMat);
+  faceMesh.position.y = 0.255;
+  head.add(faceMesh);
 
-  // リアル寄りの耳（左右）
-  for (const ex of [-0.225, 0.225]) {
+  // 突き出たローポリ立体鼻プリズム
+  const nose = new THREE.Mesh(noseGeo, skinMat);
+  nose.position.set(0, 0.235, 0.185);
+  nose.rotation.x = Math.PI * 0.44;
+  head.add(nose);
+
+  // 角張った小さな耳
+  for (const ex of [-0.165, 0.165]) {
     const ear = new THREE.Mesh(earGeo, skinMat);
-    ear.position.set(ex, 0.28, -0.01);
+    ear.position.set(ex, 0.25, -0.01);
     head.add(ear);
   }
 
@@ -397,11 +195,11 @@ function createSpeechSprite(text: string, borderHex: string): THREE.Sprite {
   canvas.height = 104;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = 'rgba(12, 16, 30, 0.94)';
+  ctx.fillStyle = 'rgba(10, 14, 24, 0.94)';
   ctx.strokeStyle = borderHex;
   ctx.lineWidth = 6;
   ctx.beginPath();
-  ctx.roundRect(10, 10, 400, 84, 22);
+  ctx.roundRect(10, 10, 400, 84, 20);
   ctx.fill();
   ctx.stroke();
 
@@ -417,110 +215,116 @@ function createSpeechSprite(text: string, borderHex: string): THREE.Sprite {
     new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
   );
   sprite.renderOrder = 30;
-  sprite.scale.set(1.75, 0.44, 1);
+  sprite.scale.set(1.72, 0.42, 1);
   return sprite;
 }
 
 /**
- * 不気味な谷3D主人公（限界社会人）
+ * 7頭身リアル等身 PS1風ローポリ主人公（限界社会人）
  */
 export function buildUncannySalaryman3D(): UncannySalarymanRig {
   const root = new THREE.Group();
   const pelvis = new THREE.Group();
-  pelvis.position.y = 0.85;
+  pelvis.position.y = 0.88;
   root.add(pelvis);
 
-  const suitMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    roughness: 0.46,
-    metalness: 0.14,
-  });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x11131a, roughness: 0.55 });
-  const tieMat = new THREE.MeshStandardMaterial({
-    color: 0xf43f5e,
-    emissive: 0x9f1239,
-    emissiveIntensity: 0.35,
-    roughness: 0.35,
-  });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.3 });
+  const suitMat = makePs1Mat(0xffffff, getPs1FabricTexture('suit-navy'), 0.86);
+  const pantsMat = makePs1Mat(0xdbe2ee, getPs1FabricTexture('suit-navy'), 0.88);
+  const shirtMat = makePs1Mat(0xe8eef5, undefined, 0.85);
+  const hairMat = makePs1Mat(0xffffff, getPs1FabricTexture('hair-dark'), 0.82);
+  const tieMat = makePs1Mat(0xc8233f, undefined, 0.65);
+  const shoeMat = makePs1Mat(0x11131a, undefined, 0.55);
 
   const torso = new THREE.Group();
   pelvis.add(torso);
 
-  const jacket = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.82, 0.35), suitMat);
-  jacket.position.y = 0.41;
-  torso.add(jacket);
+  // リアル等身の逆三角形テーパード胸板＋肩パッド
+  const chest = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.175, 0.66, 6),
+    suitMat,
+  );
+  chest.scale.set(1.12, 1, 0.68);
+  chest.position.y = 0.34;
+  torso.add(chest);
 
-  const shirtV = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.46, 0.05), shirtMat);
-  shirtV.position.set(0, 0.56, 0.18);
+  const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.14, 0.24), suitMat);
+  shoulders.position.y = 0.62;
+  torso.add(shoulders);
+
+  const shirtV = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.38, 0.04), shirtMat);
+  shirtV.position.set(0, 0.47, 0.145);
   torso.add(shirtV);
 
-  const tie = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.44, 0.06), tieMat);
-  tie.position.set(0, 0.5, 0.21);
+  const tie = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.38, 0.045), tieMat);
+  tie.position.set(0, 0.42, 0.165);
   torso.add(tie);
 
-  const { head, faceMat, skinMat } = buildUncannyHeadCore('salaryman', 0xf0d3c2);
-  head.position.set(0, 0.82, 0);
+  // PS1リアル頭身ヘッド（7頭身バランス）
+  const { head, faceMat, skinMat } = buildPs1HeadCore('salaryman', 0xc8aea0);
+  head.position.set(0, 0.69, 0);
   torso.add(head);
 
-  // 七三分けサラリーマン髪
+  // 角張ったローポリ七三髪（頭蓋骨を完全に覆い、目元を隠さない高さ）
   const hairCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.258, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    new THREE.SphereGeometry(0.204, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.48),
     hairMat,
   );
-  hairCap.scale.set(0.95, 1.12, 0.98);
-  hairCap.position.set(0, 0.31, -0.02);
+  hairCap.scale.set(0.93, 1.24, 1.02);
+  hairCap.position.set(0, 0.275, -0.015);
   head.add(hairCap);
 
-  // 細縁メガネ（奥の見開いた目が透けて見える不気味仕様）
-  const rimMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    metalness: 0.75,
-    roughness: 0.25,
-  });
-  const ringGeo = new THREE.TorusGeometry(0.065, 0.008, 8, 20);
-  for (const gx of [-0.082, 0.082]) {
-    const rim = new THREE.Mesh(ringGeo, rimMat);
-    rim.position.set(gx, 0.31, 0.228);
+  // 角張った細縁メガネ（6角ローポリ・奥の目がハッキリ見える細フレーム）
+  const rimMat = makePs1Mat(0x283244, undefined, 0.35);
+  const rimGeo = new THREE.TorusGeometry(0.044, 0.0042, 4, 6);
+  for (const gx of [-0.056, 0.056]) {
+    const rim = new THREE.Mesh(rimGeo, rimMat);
+    rim.position.set(gx, 0.275, 0.172);
     head.add(rim);
   }
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.01, 0.01), rimMat);
-  bridge.position.set(0, 0.315, 0.232);
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.008, 0.008), rimMat);
+  bridge.position.set(0, 0.278, 0.174);
   head.add(bridge);
 
+  // 細身のリアル等身テーパード腕
   const makeArm = (x: number): THREE.Group => {
     const pivot = new THREE.Group();
-    pivot.position.set(x, 0.74, 0);
-    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.22), suitMat);
-    sleeve.position.y = -0.3;
-    pivot.add(sleeve);
-    const fist = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), skinMat);
-    fist.position.y = -0.66;
-    pivot.add(fist);
+    pivot.position.set(x, 0.63, 0);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.058, 0.34, 6), suitMat);
+    upper.position.y = -0.17;
+    pivot.add(upper);
+    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.32, 6), suitMat);
+    lower.position.y = -0.47;
+    pivot.add(lower);
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.11, 0.07), skinMat);
+    hand.position.y = -0.66;
+    pivot.add(hand);
     torso.add(pivot);
     return pivot;
   };
-  const leftArm = makeArm(-0.44);
-  const rightArm = makeArm(0.44);
+  const leftArm = makeArm(-0.32);
+  const rightArm = makeArm(0.32);
 
+  // 長めのリアル等身テーパード脚＋革靴
   const makeLeg = (x: number): THREE.Group => {
     const pivot = new THREE.Group();
     pivot.position.set(x, 0, 0);
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.72, 0.26), suitMat);
-    leg.position.y = -0.36;
-    pivot.add(leg);
-    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.36), shoeMat);
-    shoe.position.set(0, -0.78, 0.06);
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.074, 0.42, 6), pantsMat);
+    thigh.position.y = -0.21;
+    pivot.add(thigh);
+    const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.058, 0.4, 6), pantsMat);
+    calf.position.y = -0.6;
+    pivot.add(calf);
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, 0.28), shoeMat);
+    shoe.position.set(0, -0.83, 0.06);
     pivot.add(shoe);
     pelvis.add(pivot);
     return pivot;
   };
-  const leftLeg = makeLeg(-0.18);
-  const rightLeg = makeLeg(0.18);
+  const leftLeg = makeLeg(-0.125);
+  const rightLeg = makeLeg(0.125);
 
   const feverAura = new THREE.Mesh(
-    new THREE.TorusGeometry(0.95, 0.08, 10, 32),
+    new THREE.TorusGeometry(0.95, 0.08, 8, 24),
     new THREE.MeshBasicMaterial({
       color: 0xfacc15,
       transparent: true,
@@ -533,7 +337,7 @@ export function buildUncannySalaryman3D(): UncannySalarymanRig {
   root.add(feverAura);
 
   const smashArc = new THREE.Mesh(
-    new THREE.RingGeometry(0.85, 1.55, 22, 1, 0, Math.PI * 0.8),
+    new THREE.RingGeometry(0.85, 1.55, 18, 1, 0, Math.PI * 0.8),
     new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
@@ -549,7 +353,7 @@ export function buildUncannySalaryman3D(): UncannySalarymanRig {
   const setMadFace = (mad: boolean) => {
     if (isMad === mad) return;
     isMad = mad;
-    faceMat.map = getUncannyFaceTexture(mad ? 'salaryman-mad' : 'salaryman');
+    faceMat.map = getPs1FaceTexture(mad ? 'salaryman-mad' : 'salaryman');
     faceMat.needsUpdate = true;
   };
 
@@ -570,7 +374,7 @@ export function buildUncannySalaryman3D(): UncannySalarymanRig {
 }
 
 /**
- * 不気味な谷3D上司（ぎょろ目・濃いほうれい線・ちょび髭・蝋人形肌）
+ * 7頭身リアル等身 PS1風ローポリ上司（がっちり体型＋白髪側頭＋ちょび髭＋粗画質実写顔）
  */
 export function buildUncannyBoss3D(
   speechText?: string,
@@ -578,61 +382,55 @@ export function buildUncannyBoss3D(
 ): UncannyBossRig {
   const root = new THREE.Group();
   const pelvis = new THREE.Group();
-  pelvis.position.y = 0.85;
+  pelvis.position.y = 0.88;
   root.add(pelvis);
 
-  const suitMat = new THREE.MeshStandardMaterial({
-    color: 0x64748b,
-    roughness: 0.42,
-    metalness: 0.2,
-  });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.48 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.55 });
-  const tieMat = new THREE.MeshStandardMaterial({
-    color: 0xa855f7,
-    emissive: 0x7e22ce,
-    emissiveIntensity: 0.45,
-    roughness: 0.3,
-  });
-  const goldPinMat = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    emissive: 0xd97706,
-    emissiveIntensity: 0.7,
-    metalness: 0.85,
-  });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3 });
+  const suitMat = makePs1Mat(0xffffff, getPs1FabricTexture('suit-boss'), 0.86);
+  const pantsMat = makePs1Mat(0xcbd5e1, getPs1FabricTexture('suit-boss'), 0.88);
+  const shirtMat = makePs1Mat(0xe8eef5, undefined, 0.85);
+  const hairMat = makePs1Mat(0xffffff, getPs1FabricTexture('hair-gray'), 0.84);
+  const tieMat = makePs1Mat(0x7e22ce, undefined, 0.65);
+  const goldPinMat = makePs1Mat(0xfacc15, undefined, 0.3);
+  const shoeMat = makePs1Mat(0x11131a, undefined, 0.55);
 
   const torso = new THREE.Group();
   pelvis.add(torso);
 
-  const jacket = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.86, 0.44), suitMat);
-  jacket.position.y = 0.43;
-  torso.add(jacket);
+  // がっちり貫禄のある役員体型
+  const chest = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.28, 0.24, 0.7, 6),
+    suitMat,
+  );
+  chest.scale.set(1.16, 1, 0.76);
+  chest.position.y = 0.36;
+  torso.add(chest);
 
-  const shirtV = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.46, 0.06), shirtMat);
-  shirtV.position.set(0, 0.58, 0.22);
+  const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.15, 0.28), suitMat);
+  shoulders.position.y = 0.65;
+  torso.add(shoulders);
+
+  const shirtV = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.4, 0.05), shirtMat);
+  shirtV.position.set(0, 0.5, 0.19);
   torso.add(shirtV);
 
-  const tie = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.46, 0.07), tieMat);
-  tie.position.set(0, 0.52, 0.25);
+  const tie = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.4, 0.055), tieMat);
+  tie.position.set(0, 0.45, 0.21);
   torso.add(tie);
 
-  const tiePin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, 0.04), goldPinMat);
-  tiePin.position.set(0, 0.55, 0.28);
+  const tiePin = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.035, 0.03), goldPinMat);
+  tiePin.position.set(0, 0.48, 0.235);
   torso.add(tiePin);
 
-  const { head, skinMat } = buildUncannyHeadCore('boss', 0xebc1a7);
-  head.position.set(0, 0.86, 0);
+  const { head, skinMat } = buildPs1HeadCore('boss', 0xc69e88);
+  head.position.set(0, 0.72, 0);
   torso.add(head);
 
-  // 側頭・後頭部の白髪（頭頂部はワックス肌でツルッと）
   const hairBack = new THREE.Mesh(
-    new THREE.SphereGeometry(0.252, 16, 12, Math.PI, Math.PI, Math.PI * 0.26, Math.PI * 0.44),
+    new THREE.SphereGeometry(0.194, 8, 5, Math.PI, Math.PI, Math.PI * 0.28, Math.PI * 0.42),
     hairMat,
   );
-  hairBack.scale.set(0.96, 1.1, 0.98);
-  hairBack.position.set(0, 0.3, -0.02);
+  hairBack.scale.set(0.9, 1.12, 0.96);
+  hairBack.position.set(0, 0.26, -0.015);
   head.add(hairBack);
 
   const angerCanvas = document.createElement('canvas');
@@ -647,46 +445,52 @@ export function buildUncannyBoss3D(
   const angerSprite = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: angerTex, transparent: true, depthTest: false }),
   );
-  angerSprite.position.set(0.32, 0.65, 0.1);
-  angerSprite.scale.set(0.45, 0.45, 1);
+  angerSprite.position.set(0.28, 0.56, 0.1);
+  angerSprite.scale.set(0.42, 0.42, 1);
   head.add(angerSprite);
 
   let speechSprite: THREE.Sprite | null = null;
   if (speechText) {
     speechSprite = createSpeechSprite(speechText, speechBorder);
-    speechSprite.position.set(0, 2.15, 0.1);
+    speechSprite.position.set(0, 2.05, 0.1);
     root.add(speechSprite);
   }
 
   const makeArm = (x: number): THREE.Group => {
     const pivot = new THREE.Group();
-    pivot.position.set(x, 0.76, 0);
-    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.64, 0.24), suitMat);
-    sleeve.position.y = -0.3;
-    pivot.add(sleeve);
-    const fist = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), skinMat);
-    fist.position.y = -0.68;
-    pivot.add(fist);
+    pivot.position.set(x, 0.66, 0);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.072, 0.35, 6), suitMat);
+    upper.position.y = -0.18;
+    pivot.add(upper);
+    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.32, 6), suitMat);
+    lower.position.y = -0.49;
+    pivot.add(lower);
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.115, 0.08), skinMat);
+    hand.position.y = -0.68;
+    pivot.add(hand);
     torso.add(pivot);
     return pivot;
   };
-  const leftArm = makeArm(-0.54);
-  const rightArm = makeArm(0.54);
+  const leftArm = makeArm(-0.39);
+  const rightArm = makeArm(0.39);
 
   const makeLeg = (x: number): THREE.Group => {
     const pivot = new THREE.Group();
     pivot.position.set(x, 0, 0);
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.72, 0.28), pantsMat);
-    leg.position.y = -0.36;
-    pivot.add(leg);
-    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.38), shoeMat);
-    shoe.position.set(0, -0.78, 0.06);
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.088, 0.42, 6), pantsMat);
+    thigh.position.y = -0.21;
+    pivot.add(thigh);
+    const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.068, 0.4, 6), pantsMat);
+    calf.position.y = -0.6;
+    pivot.add(calf);
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.095, 0.3), shoeMat);
+    shoe.position.set(0, -0.83, 0.06);
     pivot.add(shoe);
     pelvis.add(pivot);
     return pivot;
   };
-  const leftLeg = makeLeg(-0.2);
-  const rightLeg = makeLeg(0.2);
+  const leftLeg = makeLeg(-0.15);
+  const rightLeg = makeLeg(0.15);
 
   return {
     root,
@@ -703,119 +507,119 @@ export function buildUncannyBoss3D(
 }
 
 /**
- * 不気味な谷3Dお局（OTSUBONE）
- * ボブ＋お団子ヘア・細い銀縁メガネ・カーディガン・タイトスカート
- * 体はそのままで首（head）だけギギギと90〜180度回転して凝視する！
+ * 7頭身リアル等身 PS1風ローポリお局（OTSUBONE）
+ * 粗画質実写顔＋角張ったボブ＆お団子＋銀縁メガネ＋カーディガン＋タイトスカート
+ * 体はそのままで首（head）だけギギギと180度回転して凝視する！
  */
 export function buildUncannyOtsubone3D(): UncannyOtsuboneRig {
   const root = new THREE.Group();
   const pelvis = new THREE.Group();
-  pelvis.position.y = 0.84;
+  pelvis.position.y = 0.86;
   root.add(pelvis);
 
-  const cardiganMat = new THREE.MeshStandardMaterial({
-    color: 0x581c3a,
-    roughness: 0.62,
-    metalness: 0.06,
-  });
-  const blouseMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.55 });
-  const skirtMat = new THREE.MeshStandardMaterial({ color: 0x1e1b2e, roughness: 0.6 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x141016, roughness: 0.45 });
-  const silverMat = new THREE.MeshStandardMaterial({
-    color: 0xe2e8f0,
-    metalness: 0.9,
-    roughness: 0.18,
-  });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3 });
+  const cardiganMat = makePs1Mat(0xffffff, getPs1FabricTexture('cardigan-otsubone'), 0.88);
+  const blouseMat = makePs1Mat(0xe5e9f0, undefined, 0.86);
+  const skirtMat = makePs1Mat(0xffffff, getPs1FabricTexture('skirt-dark'), 0.88);
+  const hairMat = makePs1Mat(0xffffff, getPs1FabricTexture('hair-dark'), 0.82);
+  const silverMat = makePs1Mat(0xdbe2ea, undefined, 0.3);
+  const shoeMat = makePs1Mat(0x11131a, undefined, 0.5);
 
   const torso = new THREE.Group();
   pelvis.add(torso);
 
-  const upperBody = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.78, 0.3), cardiganMat);
-  upperBody.position.y = 0.4;
+  // 細身のリアル等身カーディガン上半身
+  const upperBody = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.195, 0.145, 0.62, 6),
+    cardiganMat,
+  );
+  upperBody.scale.set(1.12, 1, 0.66);
+  upperBody.position.y = 0.32;
   torso.add(upperBody);
 
-  const blouseV = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.42, 0.04), blouseMat);
-  blouseV.position.set(0, 0.54, 0.155);
+  const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.2), cardiganMat);
+  shoulders.position.y = 0.58;
+  torso.add(shoulders);
+
+  const blouseV = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.36, 0.035), blouseMat);
+  blouseV.position.set(0, 0.44, 0.125);
   torso.add(blouseV);
 
-  // パール風ネックレス（お局ディテール）
-  const pearlMat = new THREE.MeshStandardMaterial({
-    color: 0xfefce8,
-    roughness: 0.2,
-    metalness: 0.25,
-  });
-  const necklace = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.016, 8, 16), pearlMat);
+  const pearlMat = makePs1Mat(0xf5f0e2, undefined, 0.4);
+  const necklace = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.012, 5, 10), pearlMat);
   necklace.rotation.x = Math.PI / 2.2;
-  necklace.position.set(0, 0.76, 0.08);
+  necklace.position.set(0, 0.61, 0.065);
   torso.add(necklace);
 
   // タイトスカート
-  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.28, 0.56, 14), skirtMat);
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.2, 0.5, 6), skirtMat);
+  skirt.scale.set(1.08, 1, 0.78);
   skirt.position.set(0, -0.2, 0);
   pelvis.add(skirt);
 
-  // 不気味な谷ヘッド（首が独立して180度回転可能）
-  const { head, skinMat } = buildUncannyHeadCore('otsubone', 0xf3ded2);
-  head.position.set(0, 0.81, 0);
+  // PS1リアル頭身お局ヘッド（首180度回転）
+  const { head, skinMat } = buildPs1HeadCore('otsubone', 0xd6c0b6);
+  head.position.set(0, 0.65, 0);
   torso.add(head);
 
-  // きっちりまとめたボブヘア＋後頭部お団子
+  // カクカクPS1ボブヘア＋後頭部お団子（頭蓋骨突き抜けなし＋目元クリア）
   const bobHair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.26, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    new THREE.SphereGeometry(0.206, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.52),
     hairMat,
   );
-  bobHair.scale.set(0.96, 1.13, 1.0);
-  bobHair.position.set(0, 0.31, -0.025);
+  bobHair.scale.set(0.95, 1.24, 1.03);
+  bobHair.position.set(0, 0.275, -0.018);
   head.add(bobHair);
 
-  const hairBun = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 12), hairMat);
-  hairBun.position.set(0, 0.36, -0.28);
+  const hairBun = new THREE.Mesh(new THREE.DodecahedronGeometry(0.095, 0), hairMat);
+  hairBun.position.set(0, 0.31, -0.22);
   head.add(hairBun);
 
-  // 細い銀縁メガネ（奥で白目＆黒目がギラリ）
-  const rimGeo = new THREE.TorusGeometry(0.068, 0.0085, 8, 22);
-  for (const gx of [-0.085, 0.085]) {
+  // 細い銀縁ローポリメガネ（奥で白目＆黒目がギラリ）
+  const rimGeo = new THREE.TorusGeometry(0.045, 0.0042, 4, 6);
+  for (const gx of [-0.058, 0.058]) {
     const rim = new THREE.Mesh(rimGeo, silverMat);
-    rim.position.set(gx, 0.31, 0.232);
+    rim.position.set(gx, 0.275, 0.175);
     head.add(rim);
   }
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.01, 0.01), silverMat);
-  bridge.position.set(0, 0.315, 0.235);
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.008, 0.008), silverMat);
+  bridge.position.set(0, 0.278, 0.177);
   head.add(bridge);
 
   const makeArm = (x: number): THREE.Group => {
     const pivot = new THREE.Group();
-    pivot.position.set(x, 0.72, 0);
-    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.58, 0.18), cardiganMat);
-    sleeve.position.y = -0.28;
-    pivot.add(sleeve);
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), skinMat);
+    pivot.position.set(x, 0.59, 0);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.32, 6), cardiganMat);
+    upper.position.y = -0.16;
+    pivot.add(upper);
+    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.04, 0.3, 6), cardiganMat);
+    lower.position.y = -0.44;
+    pivot.add(lower);
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.1, 0.06), skinMat);
     hand.position.y = -0.62;
     pivot.add(hand);
     torso.add(pivot);
     return pivot;
   };
-  const leftArm = makeArm(-0.37);
-  const rightArm = makeArm(0.37);
+  const leftArm = makeArm(-0.26);
+  const rightArm = makeArm(0.26);
 
   const makeLeg = (x: number): THREE.Group => {
     const pivot = new THREE.Group();
-    pivot.position.set(x, -0.42, 0);
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.36, 10), skinMat);
-    leg.position.y = -0.18;
-    pivot.add(leg);
-    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.24), shoeMat);
-    shoe.position.set(0, -0.38, 0.04);
+    pivot.position.set(x, -0.44, 0);
+    const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.04, 0.36, 6), skinMat);
+    calf.position.y = -0.18;
+    pivot.add(calf);
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.08, 0.22), shoeMat);
+    shoe.position.set(0, -0.39, 0.04);
     pivot.add(shoe);
     pelvis.add(pivot);
     return pivot;
   };
-  const leftLeg = makeLeg(-0.12);
-  const rightLeg = makeLeg(0.12);
+  const leftLeg = makeLeg(-0.095);
+  const rightLeg = makeLeg(0.095);
 
   let speechSprite = createSpeechSprite('👁️ あら…見てるわよ', '#c084fc');
-  speechSprite.position.set(0, 2.1, 0.1);
+  speechSprite.position.set(0, 2.02, 0.1);
   speechSprite.visible = false;
   root.add(speechSprite);
 
@@ -824,7 +628,7 @@ export function buildUncannyOtsubone3D(): UncannyOtsuboneRig {
     (speechSprite.material as THREE.SpriteMaterial).map?.dispose();
     (speechSprite.material as THREE.SpriteMaterial).dispose();
     speechSprite = createSpeechSprite(text, borderHex);
-    speechSprite.position.set(0, 2.1, 0.1);
+    speechSprite.position.set(0, 2.02, 0.1);
     speechSprite.visible = true;
     root.add(speechSprite);
   };
@@ -844,8 +648,8 @@ export function buildUncannyOtsubone3D(): UncannyOtsuboneRig {
 }
 
 /**
- * 不気味な谷3D同僚（デスク着席＆吹っ飛び共通の軽量モデル）
- * 吹っ飛び中も虚無顔でカメラ方向をじっと見つめる！
+ * 7頭身リアル等身 PS1風ローポリ同僚（着席＆吹っ飛び共通）
+ * 吹っ飛び中も粗画質の虚無顔でカメラ方向をじっと見つめる！
  */
 export function buildUncannyColleague3D(
   outfitColor: number,
@@ -853,48 +657,51 @@ export function buildUncannyColleague3D(
   seated: boolean,
 ): UncannyColleagueParts {
   const group = new THREE.Group();
-  const outfitMat = new THREE.MeshStandardMaterial({ color: outfitColor, roughness: 0.5 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.6 });
+  const outfitMat = makePs1Mat(0xffffff, getPs1FabricTexture('suit-navy', outfitColor), 0.86);
+  const hairMat = makePs1Mat(0xffffff, getPs1FabricTexture('hair-dark', hairColor), 0.84);
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.64, 0.28), outfitMat);
-  torso.position.y = 0.36;
+  const torso = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.21, 0.16, 0.62, 6),
+    outfitMat,
+  );
+  torso.scale.set(1.1, 1, 0.66);
+  torso.position.y = 0.34;
   group.add(torso);
 
-  const { head } = buildUncannyHeadCore('colleague', 0xecd3c3);
-  head.scale.setScalar(0.84);
-  head.position.set(0, 0.66, 0);
-  // 着席時はPC側(-Z)を向き、吹っ飛び時はカメラ側(+Z)をじっと見る！
+  const { head } = buildPs1HeadCore('colleague', 0xcab4a8);
+  head.scale.setScalar(0.92);
+  head.position.set(0, 0.64, 0);
   head.rotation.y = seated ? Math.PI : 0;
   group.add(head);
 
   const hairCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.256, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    new THREE.SphereGeometry(0.195, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.54),
     hairMat,
   );
-  hairCap.scale.set(0.95, 1.12, 0.98);
-  hairCap.position.set(0, 0.31, -0.02);
+  hairCap.scale.set(0.89, 1.15, 0.97);
+  hairCap.position.set(0, 0.27, -0.018);
   head.add(hairCap);
 
-  const armGeo = new THREE.BoxGeometry(0.15, 0.48, 0.16);
+  const armGeo = new THREE.CylinderGeometry(0.06, 0.048, 0.48, 5);
   const leftArm = new THREE.Mesh(armGeo, outfitMat);
   const rightArm = new THREE.Mesh(armGeo, outfitMat);
   if (seated) {
-    leftArm.position.set(-0.32, 0.44, -0.22);
+    leftArm.position.set(-0.26, 0.42, -0.2);
     leftArm.rotation.x = -1.1;
-    rightArm.position.set(0.32, 0.44, -0.22);
+    rightArm.position.set(0.26, 0.42, -0.2);
     rightArm.rotation.x = -1.1;
   } else {
-    leftArm.position.set(-0.36, 0.82, 0);
+    leftArm.position.set(-0.3, 0.78, 0);
     leftArm.rotation.z = 0.55;
-    rightArm.position.set(0.36, 0.82, 0);
+    rightArm.position.set(0.3, 0.78, 0);
     rightArm.rotation.z = -0.55;
-    const legGeo = new THREE.BoxGeometry(0.18, 0.52, 0.2);
+    const legGeo = new THREE.CylinderGeometry(0.075, 0.056, 0.6, 5);
     const leftLeg = new THREE.Mesh(legGeo, outfitMat);
-    leftLeg.position.set(-0.14, -0.18, 0);
-    leftLeg.rotation.z = 0.25;
+    leftLeg.position.set(-0.11, -0.22, 0);
+    leftLeg.rotation.z = 0.22;
     const rightLeg = new THREE.Mesh(legGeo, outfitMat);
-    rightLeg.position.set(0.14, -0.18, 0);
-    rightLeg.rotation.z = -0.25;
+    rightLeg.position.set(0.11, -0.22, 0);
+    rightLeg.rotation.z = -0.22;
     group.add(leftLeg, rightLeg);
   }
   group.add(leftArm, rightArm);

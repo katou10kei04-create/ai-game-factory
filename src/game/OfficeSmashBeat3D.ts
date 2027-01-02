@@ -1216,9 +1216,9 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     0.1,
     120,
   );
-  // タイトル画面カメラ：不気味な谷の主人公の顔がモニター越しにクッキリ映る斜め前アングル
-  const titleCamPos = new THREE.Vector3(1.55, 2.38, -2.05);
-  const titleCamLook = new THREE.Vector3(0.0, 1.24, 0.45);
+  // タイトル画面カメラ：PS1粗画質リアル寄り主人公の顔がタイトルカード上の空きスペースにクッキリ映る斜め前アングル
+  const titleCamPos = new THREE.Vector3(1.05, 1.85, -1.62);
+  const titleCamLook = new THREE.Vector3(0.0, 1.08, 0.45);
   const chaseCamPos = new THREE.Vector3(0, 3.35, 6.2);
   const chaseCamLook = new THREE.Vector3(0, 1.15, -9.0);
   // 2カメ横アングル（側面から左に主人公・右に巨大備品が横並び対峙する映画的構図）
@@ -2002,9 +2002,9 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     }
 
     if (ending.id === 'otsubone-endless-lecture') {
-      // ED6（ホラーコメディ）: 冷たい青緑の蛍光灯下、不気味な谷のお局がカメラ目の前ドアップまでジワジワ迫る！
-      activeFinishCamPos.set(0, 1.92, 3.85);
-      activeFinishCamLook.set(0, 1.88, 0.4);
+      // ED6（ホラーコメディ）: 冷たい青緑の蛍光灯下、PS1粗画質のお局がカメラ目の前ドアップまでジワジワ迫る！
+      activeFinishCamPos.set(0, 1.76, 3.65);
+      activeFinishCamLook.set(0, 1.74, 0.4);
       endingOtsuboneSecondQuote = false;
 
       const coldLight = new THREE.PointLight(0x2dd4bf, 4.2, 16);
