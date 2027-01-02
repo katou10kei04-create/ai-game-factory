@@ -3425,7 +3425,7 @@ canvas {
 
 .osb3d-center-fx {
   position: fixed;
-  top: 232px;
+  top: 222px;
   left: 50%;
   transform: translateX(-50%);
   width: min(360px, calc(100vw - 24px));
@@ -3438,15 +3438,15 @@ canvas {
 
 .osb3d-combo-box {
   text-align: center;
-  opacity: 0.82;
+  opacity: 0.74;
 }
 
 .osb3d-combo-num {
-  font-size: 46px;
+  font-size: 38px;
   font-weight: 900;
   line-height: 1;
   color: #f8fafc;
-  text-shadow: 0 4px 16px rgba(0, 0, 0, 0.7);
+  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.85);
 }
 
 .osb3d-combo-sub {

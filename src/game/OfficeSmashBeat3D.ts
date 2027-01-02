@@ -99,7 +99,7 @@ const TARGET_TIERS: OfficeTargetSpec[][] = [
       tier: 0,
       kind: 'sticky',
       icon: '📝',
-      label: '仕様変更の付箋',
+      label: '付箋',
       baseYen: 6_000,
       primaryColor: 0xfde047,
       accentColor: 0x38bdf8,
@@ -108,7 +108,7 @@ const TARGET_TIERS: OfficeTargetSpec[][] = [
       tier: 0,
       kind: 'urgent',
       icon: '💬',
-      label: '急ぎでお願いします',
+      label: '急ぎ!',
       baseYen: 9_000,
       primaryColor: 0x38bdf8,
       accentColor: 0xf43f5e,
@@ -119,7 +119,7 @@ const TARGET_TIERS: OfficeTargetSpec[][] = [
       tier: 1,
       kind: 'papers',
       icon: '📚',
-      label: '山積み稟議書',
+      label: '稟議書',
       baseYen: 18_000,
       primaryColor: 0xf8fafc,
       accentColor: 0xef4444,
@@ -128,7 +128,7 @@ const TARGET_TIERS: OfficeTargetSpec[][] = [
       tier: 1,
       kind: 'mtg',
       icon: '📅',
-      label: '金曜18時のMTG',
+      label: '金曜MTG',
       baseYen: 26_000,
       primaryColor: 0xe879f9,
       accentColor: 0xf43f5e,
@@ -139,18 +139,18 @@ const TARGET_TIERS: OfficeTargetSpec[][] = [
       tier: 2,
       kind: 'pc',
       icon: '💻',
-      label: '社内ノートPC',
+      label: '社内PC',
       baseYen: 45_000,
-      primaryColor: 0x64748b,
+      primaryColor: 0x94a3b8,
       accentColor: 0x38bdf8,
     },
     {
       tier: 2,
       kind: 'printer',
       icon: '🖨️',
-      label: '紙詰まり複合機',
+      label: '複合機',
       baseYen: 62_000,
-      primaryColor: 0xcbd5e1,
+      primaryColor: 0xe2e8f0,
       accentColor: 0xc084fc,
     },
   ],
@@ -159,18 +159,18 @@ const TARGET_TIERS: OfficeTargetSpec[][] = [
       tier: 3,
       kind: 'chair',
       icon: '🪑',
-      label: '社長の革張り椅子',
+      label: '社長椅子',
       baseYen: 85_000,
-      primaryColor: 0x7c2d12,
+      primaryColor: 0x9a3412,
       accentColor: 0xfb923c,
     },
     {
       tier: 3,
       kind: 'table',
       icon: '🪵',
-      label: '大会議テーブル',
+      label: '会議机',
       baseYen: 110_000,
-      primaryColor: 0x92400e,
+      primaryColor: 0xb45309,
       accentColor: 0xfbbf24,
     },
   ],
@@ -179,7 +179,7 @@ const TARGET_TIERS: OfficeTargetSpec[][] = [
       tier: 4,
       kind: 'glassroom',
       icon: '🏢',
-      label: 'ガラス張り会議室',
+      label: '会議室',
       baseYen: 130_000,
       primaryColor: 0x38bdf8,
       accentColor: 0xf43f5e,
@@ -188,7 +188,7 @@ const TARGET_TIERS: OfficeTargetSpec[][] = [
       tier: 4,
       kind: 'hqsign',
       icon: '💸',
-      label: '本社ビルの看板',
+      label: '本社看板',
       baseYen: 175_000,
       primaryColor: 0xfacc15,
       accentColor: 0xf43f5e,
@@ -225,7 +225,7 @@ const CENTER_TARGET_SPECS: OfficeTargetSpec[] = [
     tier: 1,
     kind: 'papers',
     icon: '📚',
-    label: '稟議書バリケード',
+    label: '稟議書山',
     baseYen: 36_000,
     primaryColor: 0xf8fafc,
     accentColor: 0xf97316,
@@ -234,25 +234,25 @@ const CENTER_TARGET_SPECS: OfficeTargetSpec[] = [
     tier: 3,
     kind: 'table',
     icon: '🪵',
-    label: '巨大会議テーブル',
+    label: '会議机',
     baseYen: 125_000,
-    primaryColor: 0x92400e,
+    primaryColor: 0xb45309,
     accentColor: 0xfacc15,
   },
   {
     tier: 3,
     kind: 'chair',
     icon: '🪑',
-    label: '社長の革張り椅子',
+    label: '社長椅子',
     baseYen: 105_000,
-    primaryColor: 0x7c2d12,
+    primaryColor: 0x9a3412,
     accentColor: 0xfb923c,
   },
   {
     tier: 4,
     kind: 'glassroom',
     icon: '🏢',
-    label: 'ガラス張り会議室',
+    label: '会議室',
     baseYen: 155_000,
     primaryColor: 0x38bdf8,
     accentColor: 0xfacc15,
@@ -261,7 +261,7 @@ const CENTER_TARGET_SPECS: OfficeTargetSpec[] = [
     tier: 4,
     kind: 'hqsign',
     icon: '💸',
-    label: '本社ビルの看板',
+    label: '本社看板',
     baseYen: 195_000,
     primaryColor: 0xfacc15,
     accentColor: 0xf43f5e,
@@ -670,7 +670,7 @@ function renderEndingDexHtml(
 }
 
 /**
- * 3Dオブジェクトの上に浮かぶ高解像度ラベルスプライト（CanvasTexture）
+ * 3Dオブジェクトの上に浮かぶ超高視認性ラベルスプライト（0.2秒でパッと読める設計）
  */
 function createLabelSprite(
   spec: OfficeTargetSpec,
@@ -682,53 +682,59 @@ function createLabelSprite(
   canvas.height = isCenter ? 176 : 144;
   const ctx = canvas.getContext('2d')!;
 
+  // 濃い不透明黒背景＋くっきり白枠（真ん中大物は黄金太枠）
   ctx.fillStyle = isCenter
-    ? 'rgba(124, 45, 18, 0.94)'
+    ? 'rgba(20, 10, 4, 0.96)'
     : fever
-      ? 'rgba(136, 19, 55, 0.92)'
-      : 'rgba(15, 23, 42, 0.92)';
-  ctx.strokeStyle = isCenter
-    ? '#facc15'
-    : fever
-      ? '#facc15'
-      : `#${spec.accentColor.toString(16).padStart(6, '0')}`;
-  ctx.lineWidth = isCenter ? 8 : 6;
+      ? 'rgba(40, 8, 22, 0.95)'
+      : 'rgba(6, 10, 22, 0.95)';
+  ctx.strokeStyle = isCenter ? '#facc15' : '#ffffff';
+  ctx.lineWidth = isCenter ? 11 : 8;
   ctx.beginPath();
-  ctx.roundRect(14, 14, 484, (isCenter ? 176 : 144) - 28, 24);
+  ctx.roundRect(12, 12, 488, (isCenter ? 176 : 144) - 24, 24);
   ctx.fill();
   ctx.stroke();
 
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+
   if (isCenter) {
-    ctx.font = '900 30px "Segoe UI Emoji", "Apple Color Emoji", system-ui, sans-serif';
-    ctx.fillStyle = '#fef08a';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('⬅ ⬆ ➡ スワイプで吹っ飛ばせ！', 256, 48);
+    ctx.font = '900 32px "Segoe UI Emoji", "Apple Color Emoji", system-ui, sans-serif';
+    ctx.fillStyle = '#facc15';
+    ctx.fillText('⬅ ⬆ ➡ スワイプ！', 256, 46);
 
-    ctx.font = '900 36px "Segoe UI Emoji", "Apple Color Emoji", system-ui, sans-serif';
+    ctx.font = '900 54px "Segoe UI Emoji", "Apple Color Emoji", system-ui, sans-serif';
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 8;
+    const title = `${spec.icon} ${spec.label}`;
+    ctx.strokeText(title, 256, 104);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(`${spec.icon} ${spec.label}`, 256, 98);
+    ctx.fillText(title, 256, 104);
 
-    ctx.font = 'bold 30px system-ui, sans-serif';
-    ctx.fillStyle = '#fed7aa';
-    ctx.fillText(`${formatYen(spec.baseYen)} ×1.8〜2.0`, 256, 138);
+    ctx.font = '900 28px system-ui, sans-serif';
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(`${formatYen(spec.baseYen)} ×1.8〜2.0`, 256, 148);
   } else {
-    ctx.font = 'bold 38px "Segoe UI Emoji", "Apple Color Emoji", system-ui, sans-serif';
-    ctx.fillStyle = '#f8fafc';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`${spec.icon} ${spec.label}`, 256, 55);
+    ctx.font = '900 54px "Segoe UI Emoji", "Apple Color Emoji", system-ui, sans-serif';
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 8;
+    const title = `${spec.icon} ${spec.label}`;
+    ctx.strokeText(title, 256, 58);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(title, 256, 58);
 
-    ctx.font = 'bold 34px system-ui, sans-serif';
-    ctx.fillStyle = '#fef08a';
-    ctx.fillText(formatYen(spec.baseYen), 256, 102);
+    ctx.font = '900 32px system-ui, sans-serif';
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(formatYen(spec.baseYen), 256, 108);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.needsUpdate = true;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(isCenter ? 3.1 : 2.75, isCenter ? 1.06 : 0.78, 1);
+  sprite.renderOrder = 25;
+  sprite.scale.set(isCenter ? 3.25 : 2.9, isCenter ? 1.12 : 0.86, 1);
   return sprite;
 }
 
@@ -1302,7 +1308,7 @@ function buildOfficeMesh3D(
   }
 
   const label = createLabelSprite(spec, fever, isCenter);
-  label.position.set(0, isCenter ? 3.25 : spec.tier >= 4 ? 2.95 : 2.35, 0);
+  label.position.set(0, isCenter ? 3.35 : spec.tier >= 4 ? 3.05 : 2.55, 0);
   root.add(label);
 
   return { root, body, lockRing };
@@ -1477,7 +1483,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   // ---------------------------------------------------------------------------
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b1024);
-  scene.fog = new THREE.FogExp2(0x0b1024, 0.021);
+  scene.fog = new THREE.FogExp2(0x0b1024, 0.032);
 
   const camera = new THREE.PerspectiveCamera(
     BASE_FOV,
@@ -1579,47 +1585,47 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   rightWindowWall.rotation.y = -Math.PI / 2;
   scene.add(rightWindowWall);
 
-  // 共有ジオメトリ＆マテリアル（オフィスデスク島・蛍光灯・同僚モデル用）
-  const CORRIDOR_SPACING = 5.6;
-  const CORRIDOR_COUNT = 8;
+  // 共有ジオメトリ＆マテリアル（背景は静かに間引き・低彩度化して主役と備品を引き立てる）
+  const CORRIDOR_SPACING = 7.4;
+  const CORRIDOR_COUNT = 6;
   const corridorUnits: THREE.Group[] = [];
   const seatedColleagues: SeatedColleague[] = [];
   let flyingColleagues: FlyingColleague3D[] = [];
 
   const archMat = new THREE.MeshStandardMaterial({
-    color: 0xe2e8f0,
-    roughness: 0.55,
-    metalness: 0.15,
+    color: 0x334155,
+    roughness: 0.7,
+    metalness: 0.1,
   });
   const ceilingLightMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    emissive: 0xe0f2fe,
-    emissiveIntensity: 1.15,
-    roughness: 0.2,
+    color: 0xcbd5e1,
+    emissive: 0x94a3b8,
+    emissiveIntensity: 0.52,
+    roughness: 0.35,
   });
   const officeDeskTopMat = new THREE.MeshStandardMaterial({
     map: officeTex.deskWood,
-    roughness: 0.45,
-    metalness: 0.08,
+    roughness: 0.65,
+    metalness: 0.05,
   });
   const officeDeskLegMat = new THREE.MeshStandardMaterial({
-    color: 0x94a3b8,
-    metalness: 0.55,
-    roughness: 0.35,
+    color: 0x475569,
+    metalness: 0.35,
+    roughness: 0.5,
   });
   const officePartMat = new THREE.MeshStandardMaterial({
-    color: 0x64748b,
-    roughness: 0.65,
+    color: 0x334155,
+    roughness: 0.75,
   });
   const monitorBezelMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    metalness: 0.4,
-    roughness: 0.35,
+    color: 0x0f172a,
+    metalness: 0.3,
+    roughness: 0.45,
   });
   const excelScreenMat = new THREE.MeshBasicMaterial({ map: officeTex.screenExcel });
   const chatScreenMat = new THREE.MeshBasicMaterial({ map: officeTex.screenChat });
-  const chairFabricMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 });
-  const fileStandMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.45 });
+  const chairFabricMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+  const fileStandMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.6 });
   const skinMatShared = new THREE.MeshStandardMaterial({ color: 0xfcd5b5, roughness: 0.55 });
   const posterMats = officeTex.posters.map(
     (tex) => new THREE.MeshBasicMaterial({ map: tex }),
@@ -1675,10 +1681,10 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     rightPoster.rotation.y = -Math.PI / 2;
     unit.add(leftPoster, rightPoster);
 
-    // 左右のオフィスデスク島（事務デスク＋パーテーション＋エクセル/チャットPC＋書類立て＋椅子＋着席同僚）
+    // 左右のオフィスデスク島（外側寄り配置で中央視界をスッキリ確保）
     for (const side of [-1, 1] as Array<-1 | 1>) {
-      const islandX = side * 3.55;
-      const islandZ = -2.4;
+      const islandX = side * 3.85;
+      const islandZ = -2.6;
 
       // デスク天板＆側面パネル
       const deskTop = new THREE.Mesh(deskTopGeo, officeDeskTopMat);
@@ -2485,14 +2491,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     }, durationMs);
   };
 
-  const SMASH_TELOPS = [
-    ['実況', 'それメール1行で終わるじゃん！！'],
-    ['実況', '金曜18時の依頼を粉砕！！'],
-    ['実況', '残業拒否パワー解放！！'],
-    ['速報', 'もう誰も止められない！！'],
-    ['実況', '定時退社の美学が炸裂！！'],
-  ] as const;
-
   const COLLEAGUE_TELOPS = [
     ['悲報', '隣の同僚も巻き添え！！'],
     ['実況', '同僚、ついでに定時退社！！'],
@@ -2506,7 +2504,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     speedFactor: number,
     isCenterSwipe = false,
   ): number => {
-    const maxLaunch = isCenterSwipe ? 3 : isTableFlip || feverActive ? 2 : 1;
+    const maxLaunch = isCenterSwipe ? 2 : 1;
     let launchedNow = 0;
 
     // 近く（z: -11 .. +3.5）の席に座っている同僚を優先して巻き込む
@@ -2666,7 +2664,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
           (Math.random() - 0.5) * 14,
         ),
         lifeMs: 0,
-        maxLifeMs: explosive ? 920 : 700,
+        maxLifeMs: explosive ? 640 : 460,
       });
     }
   };
@@ -3152,28 +3150,27 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       }
     }
 
-    // 近くのデスク席に座る3D同僚も巻き込んで吹っ飛ばす！（真ん中スワイプで2〜3人大連鎖！）
-    const launchedColleaguesNow = launchNearbyColleagues(
-      side,
-      launchDir,
-      isTableFlip,
-      speedFactor,
-      isCenterSwipe,
-    );
-    if (!isTableFlip && !isCenterSwipe && launchedColleaguesNow === 0 && destroyedCount % 3 === 1) {
-      const [tag, msg] =
-        SMASH_TELOPS[(destroyedCount - 1) % SMASH_TELOPS.length];
-      showTelop(tag, msg, 'gold', 1350, 1);
+    // ここぞの節目（真ん中大物スワイプ・ちゃぶ台返し・5コンボ節目・FEVER中）で同僚をスッキリ巻き込む！
+    const shouldLaunchColleague =
+      isCenterSwipe || isTableFlip || feverActive || (combo >= 5 && combo % 5 === 0);
+    if (shouldLaunchColleague) {
+      launchNearbyColleagues(
+        side,
+        launchDir,
+        isTableFlip,
+        speedFactor,
+        isCenterSwipe,
+      );
     }
 
-    // 初撃の破片＆ショックウェーブ
+    // 初撃の破片＆ショックウェーブ（破片数を引き算して視界をクリアに保つ）
     spawnShatterDebris3D(
       hitPos.x,
       hitPos.y,
       hitPos.z,
       spec.primaryColor,
       feverActive || isTableFlip || isCenterSwipe ? 0xfacc15 : spec.accentColor,
-      isCenterSwipe ? 26 : isTableFlip ? 22 : feverActive ? 18 : isPerfect ? 14 : 10,
+      isCenterSwipe ? 13 : isTableFlip ? 11 : feverActive ? 9 : isPerfect ? 7 : 5,
       feverActive || isPerfect || isTableFlip || isCenterSwipe,
       isTableFlip ? 0 : launchDir * (1 + speedFactor * 0.45),
     );
@@ -4430,8 +4427,8 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     } else {
       feverLightLeft.color.setHex(0xf43f5e);
       feverLightRight.color.setHex(0xfacc15);
-      ceilingLightMat.emissive.setHex(0xe0f2fe);
-      ceilingLightMat.emissiveIntensity = 1.1;
+      ceilingLightMat.emissive.setHex(0x94a3b8);
+      ceilingLightMat.emissiveIntensity = 0.52;
       judgeRingMat.emissive.setHex(0xf43f5e);
     }
 
@@ -4480,7 +4477,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
           p.z,
           lt.primaryColor,
           lt.accentColor,
-          lt.isTableFlip ? 18 : 12,
+          lt.isTableFlip ? 9 : 6,
           true,
           lt.isTableFlip ? 0 : Math.sign(lt.vel.x) * -0.4,
         );
