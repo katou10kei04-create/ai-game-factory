@@ -3,7 +3,8 @@ export type OfficeEndingId =
   | 'new-ceo'
   | 'space-table-flip'
   | 'iron-mental-promotion'
-  | 'apology-letters-1000';
+  | 'apology-letters-1000'
+  | 'otsubone-endless-lecture';
 
 export interface OfficeEndingSpec {
   id: OfficeEndingId;
@@ -26,6 +27,7 @@ export interface OfficeEndingEvalInput {
   tableFlips: number;
   feverCount: number;
   maxTierDestroyed: number;
+  caughtByOtsubone?: boolean;
 }
 
 export const OFFICE_ENDINGS: OfficeEndingSpec[] = [
@@ -85,6 +87,18 @@ export const OFFICE_ENDINGS: OfficeEndingSpec[] = [
     hint: '4件以上壊しつつ高評価条件に届かない',
     accentHex: '#f43f5e',
   },
+  {
+    id: 'otsubone-endless-lecture',
+    code: 'ED6',
+    shortTitle: 'お局のエンドレス説教',
+    fullTitle: 'ED6：お局のエンドレス説教',
+    icon: '👁️',
+    headline: '👁️ 給湯室で3時間のエンドレス説教…',
+    story: 'お局の監視中に動いて現行犯逮捕。「あら…今、壊したわよね？」と張り付いた笑顔のまま給湯室へ連行された…！',
+    hint: '隠しED：お局の監視中に動いて見つかる',
+    accentHex: '#c084fc',
+    isSecret: true,
+  },
 ];
 
 export function findOfficeEnding(id: OfficeEndingId): OfficeEndingSpec {
@@ -92,8 +106,9 @@ export function findOfficeEnding(id: OfficeEndingId): OfficeEndingSpec {
 }
 
 /**
- * 30秒完走時のプレイ内容から全5種のエンディングを決定する純粋関数。
+ * プレイ内容から全6種のエンディングを決定する純粋関数。
  * 優先順位：
+ *  0. ED6 お局のエンドレス説教（お局の監視中に動いて即ゲームオーバー）
  *  1. ED4 逆に昇進・優秀社員（隠し：破壊数3件以下 または 破壊率10%以下）
  *  2. ED3 宇宙ちゃぶ台返し（ちゃぶ台返し5回以上 かつ FEVER 1回以上）
  *  3. ED2 新社長就任（¥65,000,000以上 または Lv.5撃破＋¥45,000,000以上）
@@ -103,6 +118,9 @@ export function findOfficeEnding(id: OfficeEndingId): OfficeEndingSpec {
 export function determineOfficeEnding(
   input: OfficeEndingEvalInput,
 ): OfficeEndingSpec {
+  if (input.caughtByOtsubone) {
+    return findOfficeEnding('otsubone-endless-lecture');
+  }
   if (input.destroyedCount <= 3 || input.destructionRate <= 10) {
     return findOfficeEnding('iron-mental-promotion');
   }

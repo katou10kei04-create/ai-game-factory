@@ -396,11 +396,51 @@ export class SoundEngine {
     this.tone(ctx, 523.25, 1046.5, 0.18, 'triangle', 0.13, now + 0.06);
   }
 
+  /** お局予兆SE（不気味な低音＋首がギギギと回るきしみ音） */
+  playOtsuboneWarn(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 110, 92, 0.55, 'sawtooth', 0.12, now);
+    this.tone(ctx, 155.56, 146.83, 0.55, 'triangle', 0.09, now);
+    // 首きしみクリック3連
+    for (let i = 0; i < 3; i++) {
+      this.tone(ctx, 360 - i * 40, 190, 0.06, 'square', 0.07, now + 0.1 + i * 0.14);
+    }
+  }
+
+  /** お局に見つかった瞬間のホラー衝撃SE */
+  playOtsuboneCaught(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, 0.22, 0.22, now);
+    this.tone(ctx, 880, 622.25, 0.45, 'sawtooth', 0.16, now);
+    this.tone(ctx, 622.25, 440, 0.48, 'square', 0.12, now + 0.03);
+    this.tone(ctx, 110, 48, 0.45, 'sawtooth', 0.18, now);
+  }
+
+  /** お局監視を耐え切った時の安堵＆反動ボーナスSE */
+  playOtsuboneSafe(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 523.25, 783.99, 0.14, 'triangle', 0.13, now);
+    this.tone(ctx, 783.99, 1046.5, 0.2, 'sine', 0.13, now + 0.08);
+  }
+
   /** エンディング分岐別の専用フィニッシュ音 */
   playEndingSting(endingId: string): void {
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    if (endingId === 'otsubone-endless-lecture') {
+      // 不気味なオルゴール風ホラーコメディ下降音
+      [587.33, 554.37, 466.16, 392.0, 293.66].forEach((f, i) => {
+        this.tone(ctx, f, f * 0.98, 0.24, 'triangle', 0.13, now + i * 0.13);
+      });
+      return;
+    }
     if (endingId === 'apology-letters-1000') {
       // 警告パトランプ＋絶望下降音
       this.tone(ctx, 440, 311.13, 0.22, 'sawtooth', 0.14, now);

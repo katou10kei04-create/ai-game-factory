@@ -402,7 +402,7 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
         window.__GAME_STATE__?.gameId === 'office-smash-beat' &&
         window.__GAME_STATE__?.phase === 'title',
     );
-    await expect(page.locator('#osb3d-title-dex')).toContainText('ED図鑑：0 / 5');
+    await expect(page.locator('#osb3d-title-dex')).toContainText('ED図鑑：0 / 6');
 
     // スタート（ボタン通常クリック → イントロ → 歩行フェーズへ遷移）
     await page.locator('#osb3d-start-btn').click();
@@ -471,11 +471,11 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     expect(String(endState.lastTelopText ?? '').length).toBeGreaterThan(0);
     expect((endState.unlockedEndingsCount as number) ?? 0).toBeGreaterThanOrEqual(1);
     await expect(page.locator('#osb3d-ending-pill')).toBeVisible();
-    await expect(page.locator('#osb3d-result-dex')).toContainText('ED図鑑：1 / 5');
+    await expect(page.locator('#osb3d-result-dex')).toContainText('ED図鑑：1 / 6');
     await expect(page.locator('#agf-share-overlay')).toBeVisible();
 
     const xHref = await page.locator('#agf-share-overlay .share-btn-x').getAttribute('href');
-    expect(decodeURIComponent(xHref ?? '')).toContain('ED図鑑 1/5');
+    expect(decodeURIComponent(xHref ?? '')).toContain('ED図鑑 1/6');
 
     // リトライ確認（ボタンクリック）
     await page.locator('#osb3d-retry-btn').click();
@@ -505,7 +505,7 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     }));
     expect(saved.bestYen).toBeGreaterThan(0);
     expect(saved.unlockedEndingsCount).toBeGreaterThanOrEqual(1);
-    await expect(page.locator('#osb3d-title-dex')).toContainText('ED図鑑：1 / 5');
+    await expect(page.locator('#osb3d-title-dex')).toContainText('ED図鑑：1 / 6');
 
     expect(errors).toEqual([]);
   });

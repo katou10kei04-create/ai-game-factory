@@ -4,8 +4,8 @@ import {
   OFFICE_ENDINGS,
 } from '../src/game/officeSmashEndings';
 
-test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊＆全5種ED検証）', () => {
-  test('全5種エンディング分岐ロジックが漏れなく到達可能である', () => {
+test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（不気味な谷3D＆お局監視＆全6種ED検証）', () => {
+  test('全6種エンディング分岐ロジックが漏れなく到達可能である', () => {
     // ED1: 伝説の定時退社（¥20M以上＆10コンボ以上、他の上位特殊条件なし）
     const ed1 = determineOfficeEnding({
       score: 25_000_000,
@@ -66,8 +66,59 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
     });
     expect(ed5.id).toBe('apology-letters-1000');
 
-    const reached = new Set([ed1.id, ed2.id, ed3.id, ed4.id, ed5.id]);
+    // ED6: お局のエンドレス説教（お局監視中に動いて現行犯逮捕）
+    const ed6 = determineOfficeEnding({
+      score: 40_000_000,
+      destructionRate: 400,
+      maxCombo: 25,
+      destroyedCount: 30,
+      tableFlips: 6,
+      feverCount: 1,
+      maxTierDestroyed: 4,
+      caughtByOtsubone: true,
+    });
+    expect(ed6.id).toBe('otsubone-endless-lecture');
+
+    const reached = new Set([ed1.id, ed2.id, ed3.id, ed4.id, ed5.id, ed6.id]);
+    expect(OFFICE_ENDINGS.length).toBe(6);
     expect(reached.size).toBe(OFFICE_ENDINGS.length);
+  });
+
+  test('お局に見つかって即ゲームオーバー→ED6（お局のエンドレス説教）到達＆ED図鑑に保存される', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+
+    await page.goto('/?game=office-smash-beat&testMode=1&forceOtsubone=1');
+    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'title');
+    await page.locator('#osb3d-start-btn').click();
+
+    // お局監視フェーズ（watching）突入を待って、わざとタップして現行犯逮捕！
+    await page.waitForFunction(
+      () => window.__GAME_STATE__?.custom?.otsubonePhase === 'watching',
+      { timeout: 6_000 },
+    );
+    await expect(page.locator('#osb3d-otsubone-banner')).toContainText('監視中');
+
+    const canvas = page.locator('#osb3d-canvas-host canvas');
+    const box = await canvas.boundingBox();
+    await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+
+    await page.waitForFunction(
+      () =>
+        window.__GAME_STATE__?.phase === 'gameover' &&
+        window.__GAME_STATE__?.custom?.endingAnimPhase === 'result',
+      { timeout: 6_000 },
+    );
+
+    const custom = await page.evaluate(() => window.__GAME_STATE__?.custom ?? {});
+    expect(custom.caughtByOtsubone).toBe(true);
+    expect(custom.endingId).toBe('otsubone-endless-lecture');
+    expect(custom.unlockedEndingsCount).toBe(1);
+    await expect(page.locator('#osb3d-ending-pill')).toContainText('お局のエンドレス説教');
+    await expect(page.locator('#osb3d-result-dex')).toContainText('1 / 6');
+    expect(errors).toEqual([]);
   });
 
   test('隠しED4（逆に昇進・優秀社員）が実プレイで到達しED図鑑に保存される', async ({
@@ -157,6 +208,17 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
       const isCenter = Boolean(custom.nearestNoteIsCenter);
       const rushActive = Boolean(custom.rushActive);
       const feverActive = Boolean(custom.feverActive);
+      const otsubonePhase = String(custom.otsubonePhase ?? 'none');
+
+      // お局の予兆・監視中は手を止めてやり過ごす（だるまさんがころんだ回避！）
+      if (otsubonePhase === 'warn' || otsubonePhase === 'watching') {
+        if (feverScrubHeld) {
+          await page.mouse.up();
+          feverScrubHeld = false;
+        }
+        await page.waitForTimeout(40);
+        continue;
+      }
 
       // 2カメ・スローモーションラッシュ中：横往復スワイプ＋上フリック連打でフィニッシュ！
       if (rushActive) {
@@ -258,6 +320,7 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
           tableFlips: custom.tableFlips,
           rushCompletedCount: custom.rushCompletedCount,
           centerTargetsSmashed: custom.centerTargetsSmashed,
+          otsuboneSurvivedCount: custom.otsuboneSurvivedCount,
           colleaguesLaunched: custom.colleaguesLaunched,
           lastTelopText: custom.lastTelopText,
           lastCutinText: custom.lastCutinText,
@@ -281,6 +344,8 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
     expect((custom.tableFlips as number) ?? 0).toBeGreaterThanOrEqual(5);
     expect((custom.rushCompletedCount as number) ?? 0).toBe(3);
     expect((custom.centerTargetsSmashed as number) ?? 0).toBe(3);
+    expect((custom.otsuboneSurvivedCount as number) ?? 0).toBe(2);
+    expect(custom.caughtByOtsubone).toBe(false);
     expect((custom.colleaguesLaunched as number) ?? 0).toBeGreaterThanOrEqual(5);
     expect(String(custom.lastTelopText ?? '').length).toBeGreaterThan(0);
     expect(String(custom.lastCutinText ?? '').length).toBeGreaterThan(0);
