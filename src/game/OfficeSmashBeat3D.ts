@@ -23,6 +23,13 @@ const INTRO_DURATION_MS = 1_750;
 const TEST_INTRO_DURATION_MS = 250;
 const ENDING_CUTSCENE_MS = 2_250;
 const TEST_ENDING_CUTSCENE_MS = 350;
+const RUSH_DURATION_MS = 1_800;
+const TEST_RUSH_DURATION_MS = 650;
+const RUSH_BEATS_NORMAL: ReadonlyArray<{ beatIndex: number; specIdx: number; hits: number }> = [
+  { beatIndex: 14, specIdx: 0, hits: 3 }, // ~7.7s: 稟議書山 (3連打)
+  { beatIndex: 32, specIdx: 1, hits: 4 }, // ~16.5s: 会議机 (4連打)
+  { beatIndex: 50, specIdx: 4, hits: 5 }, // ~25.2s: 本社看板 (5連打)
+];
 
 const BPM = 124;
 const BEAT_MS = 60_000 / BPM; // 約 483.87ms
@@ -273,6 +280,7 @@ interface BeatNote3D {
   hitTimeMs: number;
   side: -1 | 0 | 1;
   isCenter: boolean;
+  rushRequiredHits: number;
   spec: OfficeTargetSpec;
   group: THREE.Group;
   bodyGroup: THREE.Group;
@@ -1375,7 +1383,18 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       </div>
 
       <div class="osb3d-center-swipe-prompt osb3d-hidden" id="osb3d-center-swipe-prompt">
-        ⬅ ⬆ ➡ 真ん中！スワイプで吹っ飛ばせ！！
+        ⬅ ⬆ ➡ 真ん中大物接近！2カメラッシュ準備！
+      </div>
+
+      <div class="osb3d-rush-hud osb3d-hidden" id="osb3d-rush-hud">
+        <div class="osb3d-cinema-bar osb3d-cinema-top"></div>
+        <div class="osb3d-rush-panel">
+          <div class="osb3d-rush-kicker">🎬 2CAM SLOW-MO RUSH!!</div>
+          <div class="osb3d-rush-count" id="osb3d-rush-count">⚡ スワイプ連打！ 0 / 3</div>
+          <div class="osb3d-rush-sub" id="osb3d-rush-sub">往復スワイプ／上フリックでちゃぶ台フィニッシュ！</div>
+          <div class="osb3d-rush-bar"><div class="osb3d-rush-fill" id="osb3d-rush-fill"></div></div>
+        </div>
+        <div class="osb3d-cinema-bar osb3d-cinema-bottom"></div>
       </div>
 
       <div class="osb3d-ending-cutscene-hud osb3d-hidden" id="osb3d-ending-cutscene-hud">
@@ -1397,7 +1416,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       </div>
 
       <div class="osb3d-bottom-hint osb3d-hidden" id="osb3d-bottom-hint">
-        👆 左右はタップで粉砕！真ん中の大物はスワイプ／上フリック！
+        👆 左右はタップ！真ん中大物は2カメ・スロー中にスワイプ連打！
       </div>
 
       <div class="osb3d-telop osb3d-telop-gold osb3d-hidden" id="osb3d-telop">
@@ -1450,6 +1469,9 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const introCutinEl = root.querySelector<HTMLElement>('#osb3d-intro-cutin')!;
   const flipCutinEl = root.querySelector<HTMLElement>('#osb3d-flip-cutin')!;
   const centerSwipePromptEl = root.querySelector<HTMLElement>('#osb3d-center-swipe-prompt')!;
+  const rushHudEl = root.querySelector<HTMLElement>('#osb3d-rush-hud')!;
+  const rushCountEl = root.querySelector<HTMLElement>('#osb3d-rush-count')!;
+  const rushFillEl = root.querySelector<HTMLElement>('#osb3d-rush-fill')!;
   const endingCutsceneHudEl = root.querySelector<HTMLElement>('#osb3d-ending-cutscene-hud')!;
   const cutscenePillEl = root.querySelector<HTMLElement>('#osb3d-cutscene-pill')!;
   const cutsceneQuoteEl = root.querySelector<HTMLElement>('#osb3d-cutscene-quote')!;
@@ -1496,6 +1518,9 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const titleCamLook = new THREE.Vector3(0.0, 0.95, 0.45);
   const chaseCamPos = new THREE.Vector3(0, 3.35, 6.2);
   const chaseCamLook = new THREE.Vector3(0, 1.15, -9.0);
+  // 2カメ横アングル（側面から左に主人公・右に巨大備品が横並び対峙する映画的構図）
+  const sideRushCamPos = new THREE.Vector3(6.2, 1.78, -0.48);
+  const sideRushCamLook = new THREE.Vector3(0, 1.48, -0.48);
   const finishCamPos = new THREE.Vector3(1.5, 2.1, 4.4);
   const finishCamLook = new THREE.Vector3(0, 1.35, 0.2);
 
@@ -1589,6 +1614,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const CORRIDOR_SPACING = 7.4;
   const CORRIDOR_COUNT = 6;
   const corridorUnits: THREE.Group[] = [];
+  const rightSideIslands: THREE.Group[] = [];
   const seatedColleagues: SeatedColleague[] = [];
   let flyingColleagues: FlyingColleague3D[] = [];
 
@@ -1683,6 +1709,9 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
     // 左右のオフィスデスク島（外側寄り配置で中央視界をスッキリ確保）
     for (const side of [-1, 1] as Array<-1 | 1>) {
+      const islandContainer = new THREE.Group();
+      unit.add(islandContainer);
+      if (side === 1) rightSideIslands.push(islandContainer);
       const islandX = side * 3.85;
       const islandZ = -2.6;
 
@@ -1695,7 +1724,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       legR.position.set(islandX + 1.0, 0.36, islandZ);
       const part = new THREE.Mesh(partGeo, officePartMat);
       part.position.set(islandX, 1.06, islandZ);
-      unit.add(deskTop, legL, legR, part);
+      islandContainer.add(deskTop, legL, legR, part);
 
       // 2台のPCモニター（エクセル表＆ビジネスチャット画面テクスチャー）
       for (let m = 0; m < 2; m++) {
@@ -1708,13 +1737,13 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
           (i + m + (side === 1 ? 1 : 0)) % 2 === 0 ? excelScreenMat : chatScreenMat,
         );
         scr.position.set(mx, 1.04, mz + 0.036);
-        unit.add(mon, scr);
+        islandContainer.add(mon, scr);
       }
 
       // 書類ファイル立て
       const fileBox = new THREE.Mesh(fileGeo, fileStandMat);
       fileBox.position.set(islandX - side * 0.85, 0.96, islandZ + 0.28);
-      unit.add(fileBox);
+      islandContainer.add(fileBox);
 
       // オフィスチェア
       const chairX = islandX - side * 0.32;
@@ -1723,7 +1752,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       cSeat.position.set(chairX, 0.48, chairZ);
       const cBack = new THREE.Mesh(chairBackGeo, chairFabricMat);
       cBack.position.set(chairX, 0.82, chairZ + 0.25);
-      unit.add(cSeat, cBack);
+      islandContainer.add(cSeat, cBack);
 
       // 着席している3D同僚（備品を吹っ飛ばすと一緒に巻き込まれて吹っ飛ぶ！）
       const outfitColor = colleagueOutfits[(i * 2 + (side === 1 ? 1 : 0)) % colleagueOutfits.length];
@@ -1747,7 +1776,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       rightArm.position.set(0.32, 0.44, -0.22);
       rightArm.rotation.x = -1.1;
       seatGroup.add(torso, head, hair, leftArm, rightArm);
-      unit.add(seatGroup);
+      islandContainer.add(seatGroup);
 
       seatedColleagues.push({
         unit,
@@ -1948,6 +1977,19 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   let tableFlips = 0;
   let centerTargetsSmashed = 0;
   let colleaguesLaunched = 0;
+  let rushActive = false;
+  let rushNote: BeatNote3D | null = null;
+  let rushHits = 0;
+  let rushTargetHits = 0;
+  let rushCompletedCount = 0;
+  let rushRemainingMs = 0;
+  let rushTotalMs = RUSH_DURATION_MS;
+  let rushUsedTableFlip = false;
+  let rushPropRecoilMs = 0;
+  let rushPunchMs = 0;
+  let rushPunchSide: -1 | 1 = 1;
+  let rushPunchUpper = false;
+  let rushCountAnim: Animation | null = null;
   let lastTelopText = '';
   let telopTimeout = 0;
   let telopPriority = 0;
@@ -2856,6 +2898,16 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         colleaguesLaunched,
         lastTelopText,
         inputMode,
+        cameraMode:
+          subPhase === 'gameover'
+            ? 'ending'
+            : rushActive
+              ? 'side-rush'
+              : 'main',
+        rushActive,
+        rushCompletedCount,
+        rushHits,
+        rushTargetHits,
         endingId: currentEnding?.id ?? null,
         endingTitle: currentEnding?.fullTitle ?? null,
         endingAnimPhase,
@@ -2884,16 +2936,21 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       if (hitTimeMs > horizonMs || hitTimeMs > stopSpawningAfterMs) break;
 
       const tier = getTierForCombo(combo, feverActive);
-      // 真ん中大物ターゲット：節目ごと（初回2発目・4拍ごと、FEVER中は2拍ごと）に通路ど真ん中へ出現！
-      const isCenter =
-        nextNoteIndex === 1 ||
-        (feverActive ? nextNoteIndex % 2 === 1 : nextNoteIndex % 4 === 3);
+      // 真ん中大物ターゲット：30秒中にちょうど3回（約8〜9秒ごと）、testMode時は1回（2発目）
+      const rushSpec = testMode
+        ? nextNoteIndex === 1
+          ? { beatIndex: 1, specIdx: 0, hits: 2 }
+          : undefined
+        : RUSH_BEATS_NORMAL.find((r) => r.beatIndex === nextNoteIndex);
+      const isCenter = Boolean(rushSpec);
 
       let spec: OfficeTargetSpec;
       let side: -1 | 0 | 1;
-      if (isCenter) {
-        spec = CENTER_TARGET_SPECS[Math.min(CENTER_TARGET_SPECS.length - 1, Math.floor(nextNoteIndex / 3) % CENTER_TARGET_SPECS.length)];
+      let rushRequiredHits = 0;
+      if (rushSpec) {
+        spec = CENTER_TARGET_SPECS[rushSpec.specIdx % CENTER_TARGET_SPECS.length];
         side = 0;
+        rushRequiredHits = rushSpec.hits;
       } else {
         const candidates = TARGET_TIERS[tier];
         spec = candidates[nextNoteIndex % candidates.length];
@@ -2903,7 +2960,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
       const { root: noteGroup, body, lockRing } = buildOfficeMesh3D(spec, feverActive, isCenter);
       noteGroup.position.set(isCenter ? 0 : side * SIDE_LANE_X, 0, SPAWN_Z);
-      // 左右は通路中央側を向き、真ん中ターゲットは真正面から堂々と迫る！
       body.rotation.y = isCenter ? 0 : side === -1 ? 0.35 : -0.35;
       scene.add(noteGroup);
 
@@ -2912,6 +2968,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         hitTimeMs,
         side,
         isCenter,
+        rushRequiredHits,
         spec,
         group: noteGroup,
         bodyGroup: body,
@@ -2970,7 +3027,233 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
   let pendingBufferedAction: { action: SmashAction; expiresAtMs: number } | null = null;
 
+  const updateRushUi = () => {
+    rushCountEl.textContent = `⚡ スワイプ連打！ ${rushHits} / ${rushTargetHits}`;
+    const ratio = Math.max(0, Math.min(1, rushRemainingMs / Math.max(1, rushTotalMs)));
+    rushFillEl.style.width = `${(ratio * 100).toFixed(1)}%`;
+  };
+
+  const enterSideRush = (note: BeatNote3D) => {
+    rushActive = true;
+    rushNote = note;
+    rushHits = 0;
+    rushTargetHits = Math.max(2, note.rushRequiredHits || 3);
+    rushUsedTableFlip = false;
+    rushTotalMs = testMode ? TEST_RUSH_DURATION_MS : RUSH_DURATION_MS;
+    rushRemainingMs = rushTotalMs;
+    rushPropRecoilMs = 0;
+    rushPunchMs = 0;
+    pendingBufferedAction = null;
+
+    // 2カメ横アングルで見やすい対峙位置へスナップ（左に主人公 z=+0.5、右に巨大備品 z=-1.45）
+    note.group.position.set(0, 0, JUDGE_Z - 1.95);
+    note.bodyGroup.rotation.set(0, 0, 0);
+    // ラッシュパネルと重ならないよう3Dラベルスプライトを一時非表示にし、パネル内に備品名を表示
+    for (const child of note.group.children) {
+      if (child instanceof THREE.Sprite) child.visible = false;
+    }
+
+    // 2カメ（+X側）の視界を遮る右窓壁＆右側手前デスクを一時非表示
+    rightWindowWall.visible = false;
+    for (const island of rightSideIslands) island.visible = false;
+    const rushKicker = rushHudEl.querySelector<HTMLElement>('.osb3d-rush-kicker');
+    if (rushKicker) {
+      rushKicker.textContent = `🎬 2CAM SLOW-MO RUSH!! — ${note.spec.icon} ${note.spec.label}`;
+    }
+    centerSwipePromptEl.classList.add('osb3d-hidden');
+    centerFxEl.classList.add('osb3d-hidden');
+    bottomHintEl.classList.add('osb3d-hidden');
+    rushHudEl.classList.remove('osb3d-hidden');
+    updateRushUi();
+
+    sound.playRushStart();
+    if (!getOptions().reducedMotion) {
+      fovPunch = 4.5;
+      spawnShockwave3D(0, 0.3, JUDGE_Z - 1.95, 0xfacc15, 3.6, 420);
+    }
+    syncHudAndState();
+  };
+
+  const exitSideRushCleanup = () => {
+    rushActive = false;
+    rushNote = null;
+    rushRemainingMs = 0;
+    rushHudEl.classList.add('osb3d-hidden');
+    rightWindowWall.visible = true;
+    for (const island of rightSideIslands) island.visible = true;
+    if (subPhase === 'walking') {
+      centerFxEl.classList.remove('osb3d-hidden');
+      bottomHintEl.classList.remove('osb3d-hidden');
+    }
+  };
+
+  const exitSideRushNoHit = () => {
+    // 無操作時は破壊せずスッと1カメへ戻る（隠しED4「逆に昇進」を壊さない！）
+    if (rushNote) {
+      rushNote.resolved = true;
+      scene.remove(rushNote.group);
+      notes = notes.filter((n) => n.id !== rushNote!.id);
+    }
+    exitSideRushCleanup();
+    registerMiss('スルー MISS');
+    syncHudAndState();
+  };
+
+  const finishSideRush = (fullClear: boolean) => {
+    if (!rushNote) {
+      exitSideRushCleanup();
+      return;
+    }
+    const target = rushNote;
+    const spec = target.spec;
+    const hitPos = target.group.position.clone();
+    const isFlipFinish = rushUsedTableFlip;
+
+    target.resolved = true;
+    const flyingBody = target.bodyGroup;
+    target.group.remove(flyingBody);
+    flyingBody.position.copy(hitPos);
+    scene.add(flyingBody);
+    scene.remove(target.group);
+    notes = notes.filter((n) => n.id !== target.id);
+
+    exitSideRushCleanup();
+
+    const launchDir: -1 | 1 = rushCompletedCount % 2 === 0 ? 1 : -1;
+    if (isFlipFinish) {
+      launchedTargets.push({
+        group: flyingBody,
+        vel: new THREE.Vector3((Math.random() - 0.5) * 3, 18.5, -6.5),
+        spin: new THREE.Vector3(-18, 6, launchDir * 9),
+        lifeMs: 0,
+        maxLifeMs: 380,
+        primaryColor: spec.primaryColor,
+        accentColor: 0xfacc15,
+        isTableFlip: true,
+      });
+    } else {
+      launchedTargets.push({
+        group: flyingBody,
+        vel: new THREE.Vector3(launchDir * 19, 7.2, -9.5),
+        spin: new THREE.Vector3(-8, launchDir * 14, -launchDir * 16),
+        lifeMs: 0,
+        maxLifeMs: 300,
+        primaryColor: spec.primaryColor,
+        accentColor: 0xfacc15,
+        isTableFlip: false,
+      });
+    }
+
+    rushCompletedCount += 1;
+    centerTargetsSmashed += 1;
+    combo += 1;
+    destroyedCount += 1;
+    if (spec.tier > maxTierDestroyed) maxTierDestroyed = spec.tier;
+    if (combo > maxCombo) maxCombo = combo;
+    perfects += 1;
+    if (isFlipFinish) tableFlips += 1;
+
+    const comboMult = 1 + Math.min(combo, 30) * 0.08;
+    const feverMult = feverActive ? 2.5 : 1;
+    const rushMult = isFlipFinish ? 2.2 : fullClear ? 2.0 : 1.5;
+    const gainedYen = Math.round(spec.baseYen * 2 * comboMult * feverMult * rushMult);
+    score += gainedYen;
+
+    if (!feverActive) {
+      feverGauge = Math.min(100, feverGauge + (fullClear ? 26 : 16));
+      if (feverGauge >= 100) activateFever();
+    }
+
+    if (isFlipFinish) {
+      sound.playTableFlip(feverActive);
+      showTableFlipCutin();
+      tableFlipAnimMs = 320;
+      showTelop('超神業', '2カメ超ちゃぶ台返しフィニッシュ！！', 'gold', 1550, 3);
+    } else {
+      sound.playOfficeSmash(spec.tier, combo, true, true);
+      showTelop('大爆発', 'スロー連打ラッシュ完全粉砕！！', 'gold', 1550, 3);
+    }
+    triggerHaptic([24, 24, 40]);
+
+    launchNearbyColleagues(0, launchDir, isFlipFinish, 1.8, true);
+    spawnShatterDebris3D(
+      hitPos.x,
+      hitPos.y,
+      hitPos.z,
+      spec.primaryColor,
+      0xfacc15,
+      14,
+      true,
+      isFlipFinish ? 0 : launchDir * 1.4,
+    );
+    spawnShockwave3D(hitPos.x, 0.25, hitPos.z, 0xfacc15, 5.4, 520);
+
+    if (!getOptions().reducedMotion) {
+      camShakeMs = 240;
+      camShakeIntensity = 0.24;
+      fovPunch = 7.5;
+    }
+
+    playHitFeedback150ms(
+      isFlipFinish ? '💥 超ちゃぶ台フィニッシュ!! ×2.2' : '⚡ RUSH FINISH!! ×2.0',
+      '#facc15',
+      gainedYen,
+      true,
+    );
+    syncHudAndState();
+  };
+
+  const registerRushHit = (isTableFlip: boolean, dir: -1 | 0 | 1, mode: InputMode) => {
+    if (!rushActive || !rushNote) return;
+    inputMode = mode;
+    rushHits += 1;
+    if (isTableFlip) rushUsedTableFlip = true;
+    rushPropRecoilMs = 150;
+    rushPunchMs = 160;
+    rushPunchUpper = isTableFlip;
+    rushPunchSide = dir !== 0 ? dir : rushHits % 2 === 0 ? 1 : -1;
+
+    sound.playOfficeSmash(rushNote.spec.tier, combo + rushHits, true, feverActive);
+    triggerHaptic(14);
+    updateRushUi();
+
+    if (!getOptions().reducedMotion) {
+      rushCountAnim?.cancel();
+      rushCountAnim = rushCountEl.animate(
+        [{ transform: 'scale(1.26)' }, { transform: 'scale(1)' }],
+        { duration: 150, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      );
+      camShakeMs = 85;
+      camShakeIntensity = 0.1;
+      spawnShatterDebris3D(
+        0,
+        1.1,
+        JUDGE_Z - 1.95,
+        rushNote.spec.primaryColor,
+        0xfacc15,
+        4,
+        false,
+        rushPunchSide * 0.6,
+      );
+    }
+
+    if (rushHits >= rushTargetHits) {
+      finishSideRush(true);
+    } else {
+      syncHudAndState();
+    }
+  };
+
   const trySmash = (action: SmashAction): boolean => {
+    // 2カメ・スローラッシュ中はスワイプ／上フリック入力をすべて連打ヒットへルーティング！
+    if (rushActive) {
+      if (action.kind !== 'tap') {
+        registerRushHit(action.kind === 'table-flip', action.dir, action.mode);
+        return true;
+      }
+      return false;
+    }
+
     inputMode = action.mode;
 
     let nearest: BeatNote3D | null = null;
@@ -3291,6 +3574,11 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     feverBannerEl.classList.add('osb3d-hidden');
     flipCutinEl.classList.add('osb3d-hidden');
     centerSwipePromptEl.classList.add('osb3d-hidden');
+    rushHudEl.classList.add('osb3d-hidden');
+    rightWindowWall.visible = true;
+    for (const island of rightSideIslands) island.visible = true;
+    rushActive = false;
+    rushNote = null;
     centerFxEl.classList.add('osb3d-hidden');
     bottomHintEl.classList.add('osb3d-hidden');
     salaryman.feverAura.visible = false;
@@ -3411,7 +3699,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     introChairGroup.visible = false;
     hudEl.classList.remove('osb3d-hidden');
     centerFxEl.classList.remove('osb3d-hidden');
-    bottomHintEl.textContent = '👆 左右はタップで粉砕！真ん中の大物はスワイプ／上フリック！';
+    bottomHintEl.textContent = '👆 左右はタップ！真ん中大物は2カメ・スロー中にスワイプ連打！';
     bottomHintEl.classList.remove('osb3d-hidden');
     leftJudgePad.visible = true;
     rightJudgePad.visible = true;
@@ -3458,6 +3746,13 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     tableFlips = 0;
     centerTargetsSmashed = 0;
     colleaguesLaunched = 0;
+    rushActive = false;
+    rushNote = null;
+    rushHits = 0;
+    rushTargetHits = 0;
+    rushCompletedCount = 0;
+    rushRemainingMs = 0;
+    rushUsedTableFlip = false;
     pendingBufferedAction = null;
     lastTelopText = '';
     telopPriority = 0;
@@ -3490,6 +3785,9 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     feverBannerEl.classList.add('osb3d-hidden');
     flipCutinEl.classList.add('osb3d-hidden');
     centerSwipePromptEl.classList.add('osb3d-hidden');
+    rushHudEl.classList.add('osb3d-hidden');
+    rightWindowWall.visible = true;
+    for (const island of rightSideIslands) island.visible = true;
     hudEl.classList.add('osb3d-hidden');
     centerFxEl.classList.add('osb3d-hidden');
     bottomHintEl.classList.add('osb3d-hidden');
@@ -3651,8 +3949,8 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       return;
     }
 
-    // 2. FEVER 中の長押しグリグリ連続なぎ払い
-    if (feverActive) {
+    // 2. FEVER 中の長押しグリグリ連続なぎ払い（※2カメラッシュ中は1スワイプ＝1ヒットの明快な連打にする）
+    if (feverActive && !rushActive) {
       feverScrubDist += stepDist;
       if (feverScrubDist >= FEVER_SCRUB_STEP_PX) {
         feverScrubDist = 0;
@@ -3852,203 +4150,259 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       }
     }
 
-    // 3. 歩行＆横切りスマッシュ本番フェーズ
+    // 3. 歩行＆横切りスマッシュ本番フェーズ（＋2カメ・スローモーションラッシュ）
     if (subPhase === 'walking') {
-      elapsedMs = Math.max(0, now - playStartedAtMs);
-      if (elapsedMs >= roundDurationMs) {
-        elapsedMs = roundDurationMs;
-        finishRound();
-      } else {
-        if (feverActive) {
-          feverRemainingMs -= dt;
-          feverGauge = Math.max(
-            0,
-            Math.round((feverRemainingMs / FEVER_DURATION_MS) * 100),
-          );
-          if (feverRemainingMs <= 0) {
-            feverActive = false;
-            feverRemainingMs = 0;
-            feverGauge = 0;
-            salaryman.feverAura.visible = false;
-            feverBannerEl.classList.add('osb3d-hidden');
-            bottomHintEl.textContent = '👆 左右はタップで粉砕！真ん中の大物はスワイプ／上フリック！';
-          }
-        }
+      if (rushActive && rushNote) {
+        // ラッシュ中：ラウンド残り時間＆ノート進行を一時停止し、1.8秒のスロー猶予で連打させる！
+        playStartedAtMs += dt;
+        rushRemainingMs -= dt;
+        updateRushUi();
 
-        // BPM 124 ビート同期
-        const currentBeat = Math.floor(elapsedMs / BEAT_MS);
-        while (nextBeatIndex <= currentBeat) {
-          const step = nextBeatIndex % 4;
-          if (step === 0 || step === 2) sound.playBeatKick(feverActive);
-          else sound.playBeatSnare(feverActive);
-          sound.playBeatHiHat(step % 2 === 1);
-          if (!getOptions().reducedMotion) {
-            judgePulseScale = feverActive ? 1.24 : 1.14;
-          }
-          nextBeatIndex += 1;
-        }
-
-        // 主人公のBPM 124歩行＆横殴りスマッシュモーション
-        const strideAngle = (elapsedMs / BEAT_MS) * Math.PI;
-        const swingAmp = feverActive ? 0.95 : 0.65;
-        salaryman.leftLeg.rotation.x = Math.sin(strideAngle) * swingAmp;
-        salaryman.rightLeg.rotation.x = -Math.sin(strideAngle) * swingAmp;
-        salaryman.pelvis.position.y = 0.85 + Math.abs(Math.sin(strideAngle)) * (feverActive ? 0.16 : 0.09);
-        salaryman.tie.rotation.z = Math.sin(strideAngle) * 0.25;
-
-        if (tableFlipAnimMs > 0) {
-          tableFlipAnimMs = Math.max(0, tableFlipAnimMs - dt);
-          const p = tableFlipAnimMs / 300;
-          // ちゃぶ台返し：腰を落として両腕を下から天井方向へ豪快に跳ね上げる！
-          salaryman.torso.rotation.set(-0.32 * p, 0, 0);
-          salaryman.leftArm.rotation.set(-2.9 * p, 0, 0.35 * p);
-          salaryman.rightArm.rotation.set(-2.9 * p, 0, -0.35 * p);
-          (salaryman.smashArc.material as THREE.MeshBasicMaterial).opacity = 0;
-        } else if (smashSwingMs > 0) {
-          smashSwingMs = Math.max(0, smashSwingMs - dt);
-          const p = smashSwingMs / 220;
-          // 対象のある左右方向へ豪快に体をひねって横殴り！
-          salaryman.torso.rotation.set(0, smashSwingSide * -0.95 * p, 0);
-          if (smashSwingSide === -1) {
-            salaryman.leftArm.rotation.set(-1.35 * p, 0, 1.35 * p);
-            salaryman.rightArm.rotation.set(0.3, 0, -0.2);
+        // 主人公の連続フック・アッパーラッシュモーション
+        salaryman.leftLeg.rotation.set(-0.25, 0, 0.08);
+        salaryman.rightLeg.rotation.set(0.25, 0, -0.08);
+        salaryman.pelvis.position.y = 0.84;
+        if (rushPunchMs > 0) {
+          rushPunchMs = Math.max(0, rushPunchMs - dt);
+          const p = rushPunchMs / 160;
+          if (rushPunchUpper) {
+            salaryman.torso.rotation.set(-0.28 * p, 0, 0);
+            salaryman.leftArm.rotation.set(-2.7 * p, 0, 0.3 * p);
+            salaryman.rightArm.rotation.set(-2.7 * p, 0, -0.3 * p);
           } else {
-            salaryman.rightArm.rotation.set(-1.35 * p, 0, -1.35 * p);
-            salaryman.leftArm.rotation.set(0.3, 0, 0.2);
+            salaryman.torso.rotation.set(0, rushPunchSide * -0.65 * p, 0);
+            if (rushPunchSide === -1) {
+              salaryman.leftArm.rotation.set(-1.55 * p, 0, 0.35 * p);
+              salaryman.rightArm.rotation.set(-0.5, 0, -0.2);
+            } else {
+              salaryman.rightArm.rotation.set(-1.55 * p, 0, -0.35 * p);
+              salaryman.leftArm.rotation.set(-0.5, 0, 0.2);
+            }
           }
-          (salaryman.smashArc.material as THREE.MeshBasicMaterial).opacity = p * 0.88;
         } else {
-          salaryman.torso.rotation.x *= 0.82;
-          salaryman.torso.rotation.y *= 0.82;
-          salaryman.leftArm.rotation.set(-Math.sin(strideAngle) * swingAmp * 0.8, 0, 0.16);
-          salaryman.rightArm.rotation.set(Math.sin(strideAngle) * swingAmp * 0.8, 0, -0.16);
-          (salaryman.smashArc.material as THREE.MeshBasicMaterial).opacity = 0;
+          // ファイティング構え
+          salaryman.torso.rotation.set(0.08, 0, 0);
+          salaryman.leftArm.rotation.set(-1.1, 0, 0.22);
+          salaryman.rightArm.rotation.set(-1.1, 0, -0.22);
         }
 
-        if (feverActive) {
-          salaryman.feverAura.rotation.z += sec * 5;
+        // 巨大備品の被弾ガクン揺れリアクション
+        if (rushPropRecoilMs > 0) {
+          rushPropRecoilMs = Math.max(0, rushPropRecoilMs - dt);
+          const rp = rushPropRecoilMs / 150;
+          const shake = getOptions().reducedMotion ? 0 : Math.sin(now * 0.08) * 0.22 * rp;
+          rushNote.bodyGroup.position.set(shake, rp * 0.28, -rp * 0.35);
+          rushNote.bodyGroup.rotation.x = -0.24 * rp;
+        } else {
+          rushNote.bodyGroup.position.set(0, Math.sin(now * 0.005) * 0.04, 0);
+          rushNote.bodyGroup.rotation.x *= 0.85;
         }
 
-        spawnUpcomingNotes();
-
-        // 150ms 先行入力バッファの自動消費（対象がジャッジに入った瞬間に吸い付いて命中！）
-        if (pendingBufferedAction) {
-          if (now > pendingBufferedAction.expiresAtMs) {
-            const expired = pendingBufferedAction.action;
-            pendingBufferedAction = null;
-            if (!expired.silentMiss) {
-              registerMiss('空振り MISS');
-            }
+        if (rushRemainingMs <= 0) {
+          if (rushHits > 0) {
+            finishSideRush(false);
           } else {
-            const hitWin =
-              pendingBufferedAction.action.kind === 'fever-scrub'
-                ? FEVER_SCRUB_WINDOW_MS
-                : pendingBufferedAction.action.kind === 'table-flip'
-                  ? TABLE_FLIP_WINDOW_MS
-                  : GOOD_WINDOW_MS;
-            const ready = notes.some(
-              (n) => !n.resolved && Math.abs(n.hitTimeMs - elapsedMs) <= hitWin,
+            exitSideRushNoHit();
+          }
+        } else {
+          syncHudAndState();
+        }
+      } else {
+        elapsedMs = Math.max(0, now - playStartedAtMs);
+        if (elapsedMs >= roundDurationMs) {
+          elapsedMs = roundDurationMs;
+          finishRound();
+        } else {
+          if (feverActive) {
+            feverRemainingMs -= dt;
+            feverGauge = Math.max(
+              0,
+              Math.round((feverRemainingMs / FEVER_DURATION_MS) * 100),
             );
-            if (ready) {
-              const act = pendingBufferedAction.action;
+            if (feverRemainingMs <= 0) {
+              feverActive = false;
+              feverRemainingMs = 0;
+              feverGauge = 0;
+              salaryman.feverAura.visible = false;
+              feverBannerEl.classList.add('osb3d-hidden');
+              bottomHintEl.textContent = '👆 左右はタップ！真ん中大物は2カメ・スロー中にスワイプ連打！';
+            }
+          }
+
+          // BPM 124 ビート同期
+          const currentBeat = Math.floor(elapsedMs / BEAT_MS);
+          while (nextBeatIndex <= currentBeat) {
+            const step = nextBeatIndex % 4;
+            if (step === 0 || step === 2) sound.playBeatKick(feverActive);
+            else sound.playBeatSnare(feverActive);
+            sound.playBeatHiHat(step % 2 === 1);
+            if (!getOptions().reducedMotion) {
+              judgePulseScale = feverActive ? 1.24 : 1.14;
+            }
+            nextBeatIndex += 1;
+          }
+
+          // 主人公のBPM 124歩行＆横殴りスマッシュモーション
+          const strideAngle = (elapsedMs / BEAT_MS) * Math.PI;
+          const swingAmp = feverActive ? 0.95 : 0.65;
+          salaryman.leftLeg.rotation.x = Math.sin(strideAngle) * swingAmp;
+          salaryman.rightLeg.rotation.x = -Math.sin(strideAngle) * swingAmp;
+          salaryman.pelvis.position.y = 0.85 + Math.abs(Math.sin(strideAngle)) * (feverActive ? 0.16 : 0.09);
+          salaryman.tie.rotation.z = Math.sin(strideAngle) * 0.25;
+
+          if (tableFlipAnimMs > 0) {
+            tableFlipAnimMs = Math.max(0, tableFlipAnimMs - dt);
+            const p = tableFlipAnimMs / 300;
+            salaryman.torso.rotation.set(-0.32 * p, 0, 0);
+            salaryman.leftArm.rotation.set(-2.9 * p, 0, 0.35 * p);
+            salaryman.rightArm.rotation.set(-2.9 * p, 0, -0.35 * p);
+            (salaryman.smashArc.material as THREE.MeshBasicMaterial).opacity = 0;
+          } else if (smashSwingMs > 0) {
+            smashSwingMs = Math.max(0, smashSwingMs - dt);
+            const p = smashSwingMs / 220;
+            salaryman.torso.rotation.set(0, smashSwingSide * -0.95 * p, 0);
+            if (smashSwingSide === -1) {
+              salaryman.leftArm.rotation.set(-1.35 * p, 0, 1.35 * p);
+              salaryman.rightArm.rotation.set(0.3, 0, -0.2);
+            } else {
+              salaryman.rightArm.rotation.set(-1.35 * p, 0, -1.35 * p);
+              salaryman.leftArm.rotation.set(0.3, 0, 0.2);
+            }
+            (salaryman.smashArc.material as THREE.MeshBasicMaterial).opacity = p * 0.88;
+          } else {
+            salaryman.torso.rotation.x *= 0.82;
+            salaryman.torso.rotation.y *= 0.82;
+            salaryman.leftArm.rotation.set(-Math.sin(strideAngle) * swingAmp * 0.8, 0, 0.16);
+            salaryman.rightArm.rotation.set(Math.sin(strideAngle) * swingAmp * 0.8, 0, -0.16);
+            (salaryman.smashArc.material as THREE.MeshBasicMaterial).opacity = 0;
+          }
+
+          if (feverActive) {
+            salaryman.feverAura.rotation.z += sec * 5;
+          }
+
+          spawnUpcomingNotes();
+
+          // 150ms 先行入力バッファの自動消費
+          if (pendingBufferedAction) {
+            if (now > pendingBufferedAction.expiresAtMs) {
+              const expired = pendingBufferedAction.action;
               pendingBufferedAction = null;
-              trySmash(act);
+              if (!expired.silentMiss) {
+                registerMiss('空振り MISS');
+              }
+            } else {
+              const hitWin =
+                pendingBufferedAction.action.kind === 'fever-scrub'
+                  ? FEVER_SCRUB_WINDOW_MS
+                  : pendingBufferedAction.action.kind === 'table-flip'
+                    ? TABLE_FLIP_WINDOW_MS
+                    : GOOD_WINDOW_MS;
+              const ready = notes.some(
+                (n) => !n.resolved && Math.abs(n.hitTimeMs - elapsedMs) <= hitWin,
+              );
+              if (ready) {
+                const act = pendingBufferedAction.action;
+                pendingBufferedAction = null;
+                trySmash(act);
+              }
             }
           }
-        }
 
-        // 壊滅対象を通路の左右脇／真ん中レーンに沿って主人公の横（JUDGE_Z）へスクロール
-        let centerApproaching = false;
-        for (let i = notes.length - 1; i >= 0; i--) {
-          const n = notes[i];
-          if (n.resolved) {
-            scene.remove(n.group);
-            notes.splice(i, 1);
-            continue;
-          }
-          const deltaMs = n.hitTimeMs - elapsedMs;
-          const progress = 1 - deltaMs / NOTE_LEAD_MS;
-          const z = SPAWN_Z + progress * (JUDGE_Z - SPAWN_Z);
-          n.group.position.z = z;
-          n.bodyGroup.rotation.y =
-            (n.isCenter ? 0 : n.side === -1 ? 0.35 : -0.35) +
-            Math.sin(now * 0.004 + n.id) * (n.isCenter ? 0.08 : 0.15);
+          // 壊滅対象を通路の左右脇／真ん中レーンに沿って主人公の横（JUDGE_Z）へスクロール
+          let centerApproaching = false;
+          for (let i = notes.length - 1; i >= 0; i--) {
+            const n = notes[i];
+            if (n.resolved) {
+              scene.remove(n.group);
+              notes.splice(i, 1);
+              continue;
+            }
+            const deltaMs = n.hitTimeMs - elapsedMs;
+            const progress = 1 - deltaMs / NOTE_LEAD_MS;
+            const z = SPAWN_Z + progress * (JUDGE_Z - SPAWN_Z);
+            n.group.position.z = z;
+            n.bodyGroup.rotation.y =
+              (n.isCenter ? 0 : n.side === -1 ? 0.35 : -0.35) +
+              Math.sin(now * 0.004 + n.id) * (n.isCenter ? 0.08 : 0.15);
 
-          if (n.isCenter && deltaMs >= -160 && deltaMs <= 880) {
-            centerApproaching = true;
-          }
+            // 真ん中大物が主人公の正面ジャッジ位置へ到達 → 2カメ横アングル＆スローモーションラッシュ突入！
+            if (n.isCenter && deltaMs <= 95 && deltaMs >= -140) {
+              enterSideRush(n);
+              break;
+            }
 
-          // 横切る瞬間に合わせてロックオンリングが収束＆発光
-          const proximity = Math.max(0, 1 - Math.abs(deltaMs) / 500);
-          n.lockRing.scale.setScalar(1.45 - proximity * 0.45);
-          (n.lockRing.material as THREE.MeshBasicMaterial).color.setHex(
-            n.isCenter
-              ? 0xfacc15
-              : Math.abs(deltaMs) <= PERFECT_WINDOW_MS
-                ? 0xfef08a
-                : feverActive
-                  ? 0xfacc15
-                  : n.spec.accentColor,
-          );
+            if (n.isCenter && deltaMs > 95 && deltaMs <= 950) {
+              centerApproaching = true;
+            }
 
-          if (deltaMs < -GOOD_WINDOW_MS) {
-            n.resolved = true;
-            scene.remove(n.group);
-            notes.splice(i, 1);
-            registerMiss('スルー MISS');
-          }
-        }
+            const proximity = Math.max(0, 1 - Math.abs(deltaMs) / 500);
+            n.lockRing.scale.setScalar(1.45 - proximity * 0.45);
+            (n.lockRing.material as THREE.MeshBasicMaterial).color.setHex(
+              n.isCenter
+                ? 0xfacc15
+                : Math.abs(deltaMs) <= PERFECT_WINDOW_MS
+                  ? 0xfef08a
+                  : feverActive
+                    ? 0xfacc15
+                    : n.spec.accentColor,
+            );
 
-        // 真ん中大物ターゲット接近中：黄金ジャッジリング強調＋スワイプ矢印ガイド表示！
-        centerSwipePromptEl.classList.toggle('osb3d-hidden', !centerApproaching);
-        centerJudgeRingMat.opacity = centerApproaching
-          ? 0.92
-          : 0.22;
-        centerJudgePad.scale.setScalar(
-          centerApproaching ? judgePulseScale * 1.12 : 0.92,
-        );
-
-        // 残り5秒ラストスパートテロップ
-        if (
-          !finalSpurtTelopShown &&
-          roundDurationMs >= 10_000 &&
-          roundDurationMs - elapsedMs <= 5_000
-        ) {
-          finalSpurtTelopShown = true;
-          showTelop(
-            '残り5秒',
-            '定時チャイムまであと5秒！！全部ぶっ壊せ！！',
-            'crimson',
-            2200,
-            3,
-          );
-        }
-
-        // オフィス柱＆デスク島＆着席同僚を手前へスクロール
-        const scrollSpeed = feverActive ? 22 : 15;
-        for (const unit of corridorUnits) {
-          unit.position.z += scrollSpeed * sec;
-          if (unit.position.z > 6) {
-            unit.position.z -= CORRIDOR_COUNT * CORRIDOR_SPACING;
-            // 奥へ回り込んだデスク島の同僚を再着席させる
-            for (const sc of seatedColleagues) {
-              if (sc.unit === unit) sc.seatGroup.visible = true;
+            if (deltaMs < -GOOD_WINDOW_MS) {
+              n.resolved = true;
+              scene.remove(n.group);
+              notes.splice(i, 1);
+              registerMiss('スルー MISS');
             }
           }
-        }
-        // 着席同僚のPCタイピング微モーション
-        for (let i = 0; i < seatedColleagues.length; i++) {
-          const sc = seatedColleagues[i];
-          if (!sc.seatGroup.visible) continue;
-          const tWave = Math.sin(now * 0.015 + i * 1.3) * 0.14;
-          sc.leftArm.rotation.x = -1.1 + tWave;
-          sc.rightArm.rotation.x = -1.1 - tWave;
-        }
-        // 床タイルカーペット＆中央通路ランナーのテクスチャースクロール
-        officeTex.carpetFloor.offset.y -= scrollSpeed * sec * 0.18;
-        officeTex.aisleRunner.offset.y -= scrollSpeed * sec * 0.36;
 
-        syncHudAndState();
+          if (!rushActive) {
+            centerSwipePromptEl.classList.toggle('osb3d-hidden', !centerApproaching);
+            centerJudgeRingMat.opacity = centerApproaching ? 0.92 : 0.22;
+            centerJudgePad.scale.setScalar(
+              centerApproaching ? judgePulseScale * 1.12 : 0.92,
+            );
+
+            // 残り5秒ラストスパートテロップ
+            if (
+              !finalSpurtTelopShown &&
+              roundDurationMs >= 10_000 &&
+              roundDurationMs - elapsedMs <= 5_000
+            ) {
+              finalSpurtTelopShown = true;
+              showTelop(
+                '残り5秒',
+                '定時チャイムまであと5秒！！全部ぶっ壊せ！！',
+                'crimson',
+                2200,
+                3,
+              );
+            }
+
+            // オフィス柱＆デスク島＆着席同僚を手前へスクロール
+            const scrollSpeed = feverActive ? 22 : 15;
+            for (const unit of corridorUnits) {
+              unit.position.z += scrollSpeed * sec;
+              if (unit.position.z > 6) {
+                unit.position.z -= CORRIDOR_COUNT * CORRIDOR_SPACING;
+                for (const sc of seatedColleagues) {
+                  if (sc.unit === unit) sc.seatGroup.visible = true;
+                }
+              }
+            }
+            for (let i = 0; i < seatedColleagues.length; i++) {
+              const sc = seatedColleagues[i];
+              if (!sc.seatGroup.visible) continue;
+              const tWave = Math.sin(now * 0.015 + i * 1.3) * 0.14;
+              sc.leftArm.rotation.x = -1.1 + tWave;
+              sc.rightArm.rotation.x = -1.1 - tWave;
+            }
+            officeTex.carpetFloor.offset.y -= scrollSpeed * sec * 0.18;
+            officeTex.aisleRunner.offset.y -= scrollSpeed * sec * 0.36;
+
+            syncHudAndState();
+          }
+        }
       }
     }
 
@@ -4575,19 +4929,22 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       (s.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - t;
     }
 
-    // 歩行フェーズ中のカメラシェイク＆FOVパンチ
+    // 歩行フェーズ中のカメラ制御（1カメ後方追従 ⇄ 2カメ横アングル・スローラッシュ）
     if (subPhase === 'walking') {
+      const targetCamPos = rushActive ? sideRushCamPos : chaseCamPos;
+      const targetCamLook = rushActive ? sideRushCamLook : chaseCamLook;
+      const camLerp = rushActive ? 0.28 : 0.18;
       if (camShakeMs > 0 && !getOptions().reducedMotion) {
         camShakeMs -= dt;
         camera.position.set(
-          chaseCamPos.x + (Math.random() - 0.5) * camShakeIntensity * 2,
-          chaseCamPos.y + (Math.random() - 0.5) * camShakeIntensity * 1.4,
-          chaseCamPos.z,
+          targetCamPos.x + (Math.random() - 0.5) * camShakeIntensity * 2,
+          targetCamPos.y + (Math.random() - 0.5) * camShakeIntensity * 1.4,
+          targetCamPos.z,
         );
       } else {
-        camera.position.lerp(chaseCamPos, 0.2);
+        camera.position.lerp(targetCamPos, camLerp);
       }
-      currentCamLook.lerp(chaseCamLook, 0.2);
+      currentCamLook.lerp(targetCamLook, camLerp);
       camera.lookAt(currentCamLook);
     }
 

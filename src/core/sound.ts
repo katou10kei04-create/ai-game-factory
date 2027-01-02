@@ -387,6 +387,15 @@ export class SoundEngine {
     this.tone(ctx, pitchBase * 1.4, pitchBase * 0.78, 0.16, 'sine', 0.08, now + 0.09);
   }
 
+  /** 2カメ横アングル・スローモーションラッシュ突入SE（ドラマチック減速音） */
+  playRushStart(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, 720, 180, 0.24, 'sawtooth', 0.14, now);
+    this.tone(ctx, 523.25, 1046.5, 0.18, 'triangle', 0.13, now + 0.06);
+  }
+
   /** エンディング分岐別の専用フィニッシュ音 */
   playEndingSting(endingId: string): void {
     const ctx = this.getContext();

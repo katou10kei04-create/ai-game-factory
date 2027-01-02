@@ -428,20 +428,28 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     );
     expect(modeAfterTap).toBe('tap');
 
-    // 2発目（真ん中大物対象）：上フリックでちゃぶ台返し発動＆centerTargetsSmashed検証
-    // 先行入力バッファ(150ms)も活かし、低FPSのCI環境でも確実に命中するタイミングで発火
+    // 2発目（真ん中大物対象）：2カメ・スローラッシュ発動を待ってスワイプ連打でフィニッシュ！
     await page.waitForFunction(
       () =>
         window.__GAME_STATE__?.phase === 'gameover' ||
-        (window.__GAME_STATE__?.custom?.nearestNoteIsCenter === true &&
-          ((window.__GAME_STATE__?.custom?.nearestNoteDeltaMs as number) ?? 9999) <= 360),
-      { timeout: 4_000 },
+        window.__GAME_STATE__?.custom?.rushActive === true,
+      { timeout: 5_000 },
     );
-    const phaseBeforeFlip = await page.evaluate(() => window.__GAME_STATE__?.phase);
-    if (phaseBeforeFlip === 'playing') {
+    const inRush = await page.evaluate(
+      () => window.__GAME_STATE__?.custom?.rushActive === true,
+    );
+    if (inRush) {
+      expect(
+        await page.evaluate(() => window.__GAME_STATE__?.custom?.cameraMode),
+      ).toBe('side-rush');
+      // 往復横スワイプ＋上フリック連打（testModeは必要2連打）
+      await page.mouse.move(centerX - 40, centerY);
+      await page.mouse.down();
+      await page.mouse.move(centerX + 45, centerY, { steps: 2 });
+      await page.mouse.up();
       await page.mouse.move(centerX, centerY + 36);
       await page.mouse.down();
-      await page.mouse.move(centerX + 8, centerY - 24, { steps: 2 });
+      await page.mouse.move(centerX + 6, centerY - 26, { steps: 2 });
       await page.mouse.up();
     }
 
@@ -457,6 +465,7 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     const endState = await page.evaluate(() => window.__GAME_STATE__?.custom ?? {});
     expect(typeof endState.endingId).toBe('string');
     expect(typeof endState.endingTitle).toBe('string');
+    expect((endState.rushCompletedCount as number) ?? 0).toBeGreaterThanOrEqual(1);
     expect((endState.centerTargetsSmashed as number) ?? 0).toBeGreaterThanOrEqual(1);
     expect((endState.colleaguesLaunched as number) ?? 0).toBeGreaterThanOrEqual(1);
     expect(String(endState.lastTelopText ?? '').length).toBeGreaterThan(0);

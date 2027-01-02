@@ -3358,6 +3358,88 @@ canvas {
   to { transform: translateX(-50%) scale(1.06); }
 }
 
+.osb3d-rush-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 27;
+}
+
+.osb3d-cinema-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  height: 44px;
+  background: rgba(3, 6, 16, 0.88);
+  pointer-events: none;
+}
+
+.osb3d-cinema-top {
+  top: 0;
+  border-bottom: 1.5px solid rgba(250, 204, 21, 0.45);
+}
+
+.osb3d-cinema-bottom {
+  bottom: 0;
+  border-top: 1.5px solid rgba(250, 204, 21, 0.45);
+}
+
+.osb3d-rush-panel {
+  position: fixed;
+  top: 188px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(344px, calc(100vw - 24px));
+  background: rgba(10, 14, 28, 0.9);
+  border: 2px solid #facc15;
+  border-radius: 14px;
+  padding: 8px 12px 10px;
+  text-align: center;
+  box-sizing: border-box;
+  box-shadow: 0 10px 30px rgba(250, 204, 21, 0.35);
+  backdrop-filter: blur(6px);
+}
+
+.osb3d-rush-kicker {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #fb923c;
+}
+
+.osb3d-rush-count {
+  font-size: 22px;
+  font-weight: 900;
+  color: #fef08a;
+  line-height: 1.2;
+  margin-top: 2px;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+
+.osb3d-rush-sub {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #e2e8f0;
+  margin-top: 2px;
+}
+
+.osb3d-rush-bar {
+  width: 100%;
+  height: 8px;
+  background: #1e293b;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 6px;
+  border: 1px solid rgba(250, 204, 21, 0.5);
+}
+
+.osb3d-rush-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #f97316, #facc15, #fef08a);
+  transition: width 40ms linear;
+}
+
 .osb3d-ending-cutscene-hud {
   position: fixed;
   top: 58px;

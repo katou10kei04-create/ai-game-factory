@@ -155,9 +155,35 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
       const deltaMs = (custom.nearestNoteDeltaMs as number) ?? 9999;
       const noteId = (custom.nearestNoteId as number | null) ?? -1;
       const isCenter = Boolean(custom.nearestNoteIsCenter);
+      const rushActive = Boolean(custom.rushActive);
       const feverActive = Boolean(custom.feverActive);
 
-      if (feverActive) {
+      // 2カメ・スローモーションラッシュ中：横往復スワイプ＋上フリック連打でフィニッシュ！
+      if (rushActive) {
+        if (feverScrubHeld) {
+          await page.mouse.up();
+          feverScrubHeld = false;
+        }
+        const rushHits = (custom.rushHits as number) ?? 0;
+        const rushTarget = (custom.rushTargetHits as number) ?? 3;
+        if (rushHits === rushTarget - 1) {
+          // 最後の一撃は上フリックで超ちゃぶ台返しフィニッシュ！
+          await page.mouse.move(cx, cy + 40);
+          await page.mouse.down();
+          await page.mouse.move(cx + 8, cy - 30, { steps: 2 });
+          await page.mouse.up();
+        } else {
+          const dir = rushHits % 2 === 0 ? 1 : -1;
+          await page.mouse.move(cx - dir * 35, cy);
+          await page.mouse.down();
+          await page.mouse.move(cx + dir * 45, cy, { steps: 2 });
+          await page.mouse.up();
+        }
+        await page.waitForTimeout(45);
+        continue;
+      }
+
+      if (feverActive && !isCenter) {
         // FEVER中は長押しグリグリ連続なぎ払い！
         if (!feverScrubHeld) {
           await page.mouse.move(cx - 70, cy);
@@ -176,31 +202,20 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
         feverScrubHeld = false;
       }
 
-      // 主人公が壊滅対象を横切る ±95ms 以内に入ったらハイブリッド操作！
-      if (noteId !== -1 && noteId !== lastHandledNoteId && Math.abs(deltaMs) <= 95) {
+      // 左右対象：軽快タップ（時々上フリックちゃぶ台返しでED3条件も確実に達成）
+      if (
+        !isCenter &&
+        noteId !== -1 &&
+        noteId !== lastHandledNoteId &&
+        Math.abs(deltaMs) <= 95
+      ) {
         actionCount += 1;
-        if (isCenter) {
-          // 真ん中大物対象：上フリック（ちゃぶ台返し）と横スワイプを交互に繰り出す！
-          if (actionCount % 2 === 0) {
-            await page.mouse.move(cx, cy + 40);
-            await page.mouse.down();
-            await page.mouse.move(cx + 10, cy - 30, { steps: 3 });
-            await page.mouse.up();
-          } else {
-            const swipeDir = actionCount % 4 === 1 ? 1 : -1;
-            await page.mouse.move(cx - swipeDir * 20, cy);
-            await page.mouse.down();
-            await page.mouse.move(cx + swipeDir * 55, cy, { steps: 3 });
-            await page.mouse.up();
-          }
-        } else if (actionCount % 6 === 0) {
-          // 時々サイド対象にも上フリックちゃぶ台返し
+        if (actionCount % 5 === 0) {
           await page.mouse.move(cx, cy + 40);
           await page.mouse.down();
           await page.mouse.move(cx, cy - 30, { steps: 3 });
           await page.mouse.up();
         } else {
-          // 左右対象：軽快タップで即粉砕！
           await page.mouse.click(cx, cy);
         }
         lastHandledNoteId = noteId;
@@ -241,6 +256,7 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
           endingTitle: custom.endingTitle,
           unlockedEndingsCount: custom.unlockedEndingsCount,
           tableFlips: custom.tableFlips,
+          rushCompletedCount: custom.rushCompletedCount,
           centerTargetsSmashed: custom.centerTargetsSmashed,
           colleaguesLaunched: custom.colleaguesLaunched,
           lastTelopText: custom.lastTelopText,
@@ -262,7 +278,8 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
     expect(custom.cleared).toBe(true);
     expect((finalState?.elapsedMs ?? 0) / 1000).toBeGreaterThanOrEqual(29.5);
     expect((custom.tableFlips as number) ?? 0).toBeGreaterThanOrEqual(5);
-    expect((custom.centerTargetsSmashed as number) ?? 0).toBeGreaterThanOrEqual(5);
+    expect((custom.rushCompletedCount as number) ?? 0).toBe(3);
+    expect((custom.centerTargetsSmashed as number) ?? 0).toBe(3);
     expect((custom.colleaguesLaunched as number) ?? 0).toBeGreaterThanOrEqual(5);
     expect(String(custom.lastTelopText ?? '').length).toBeGreaterThan(0);
     expect((custom.feverCount as number) ?? 0).toBeGreaterThanOrEqual(1);
