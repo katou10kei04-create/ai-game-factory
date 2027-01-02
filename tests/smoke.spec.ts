@@ -429,18 +429,19 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     expect(modeAfterTap).toBe('tap');
 
     // 2発目（真ん中大物対象）：上フリックでちゃぶ台返し発動＆centerTargetsSmashed検証
+    // 先行入力バッファ(150ms)も活かし、低FPSのCI環境でも確実に命中するタイミングで発火
     await page.waitForFunction(
       () =>
         window.__GAME_STATE__?.phase === 'gameover' ||
         (window.__GAME_STATE__?.custom?.nearestNoteIsCenter === true &&
-          Math.abs((window.__GAME_STATE__?.custom?.nearestNoteDeltaMs as number) ?? 9999) <= 240),
+          ((window.__GAME_STATE__?.custom?.nearestNoteDeltaMs as number) ?? 9999) <= 360),
       { timeout: 4_000 },
     );
     const phaseBeforeFlip = await page.evaluate(() => window.__GAME_STATE__?.phase);
     if (phaseBeforeFlip === 'playing') {
-      await page.mouse.move(centerX, centerY + 40);
+      await page.mouse.move(centerX, centerY + 36);
       await page.mouse.down();
-      await page.mouse.move(centerX + 12, centerY - 25, { steps: 4 });
+      await page.mouse.move(centerX + 8, centerY - 24, { steps: 2 });
       await page.mouse.up();
     }
 
