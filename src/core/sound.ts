@@ -325,6 +325,16 @@ export class SoundEngine {
     this.noiseBurst(ctx, 0.24, 0.16, now + 0.28);
   }
 
+  /** イントロで椅子を蹴り飛ばして立ち上がる衝撃SE */
+  playChairKick(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, 0.15, 0.2, now);
+    this.tone(ctx, 210, 62, 0.16, 'sawtooth', 0.18, now);
+    this.tone(ctx, 380, 620, 0.14, 'triangle', 0.14, now + 0.05);
+  }
+
   private tone(
     ctx: AudioContext,
     startFreq: number,

@@ -25,9 +25,18 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（本番30秒完走＆
     await expect(page.locator('canvas')).toBeVisible();
     await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'title');
 
-    // プレイ開始
+    // プレイ開始（イントロ演出 → 歩行フェーズ遷移を確認）
     await page.keyboard.press('Space');
-    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'playing');
+    await page.waitForFunction(
+      () =>
+        window.__GAME_STATE__?.phase === 'playing' &&
+        window.__GAME_STATE__?.custom?.subPhase === 'intro',
+      { timeout: 3_000 },
+    );
+    await page.waitForFunction(
+      () => window.__GAME_STATE__?.custom?.subPhase === 'walking',
+      { timeout: 5_000 },
+    );
 
     let lastTappedNoteId = -1;
 
@@ -41,7 +50,7 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（本番30秒完走＆
       const deltaMs = (custom.nearestNoteDeltaMs as number) ?? 9999;
       const noteId = (custom.nearestNoteId as number | null) ?? -1;
 
-      // ジャッジライン到達前後 ±70ms 以内に入ったらSpaceでスマッシュ
+      // 主人公が壊滅対象を横切る ±70ms 以内に入ったらSpaceでスマッシュ
       if (noteId !== -1 && noteId !== lastTappedNoteId && Math.abs(deltaMs) <= 70) {
         await page.keyboard.press('Space');
         lastTappedNoteId = noteId;

@@ -403,11 +403,16 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
         window.__GAME_STATE__?.phase === 'title',
     );
 
-    // スタート
+    // スタート（イントロ → 歩行フェーズへ遷移）
     await page.mouse.click(centerX, centerY);
-    await page.waitForFunction(() => window.__GAME_STATE__?.phase === 'playing');
+    await page.waitForFunction(
+      () =>
+        window.__GAME_STATE__?.phase === 'playing' &&
+        window.__GAME_STATE__?.custom?.subPhase === 'walking',
+      { timeout: 5_000 },
+    );
 
-    // 最初のノートがジャッジ付近に来るのを待って粉砕
+    // 横切るノートがジャッジ付近に来るのを待って粉砕
     await page.waitForFunction(
       () => Math.abs((window.__GAME_STATE__?.custom?.nearestNoteDeltaMs as number) ?? 9999) <= 180,
       { timeout: 5_000 },
