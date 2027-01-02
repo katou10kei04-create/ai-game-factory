@@ -154,7 +154,7 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
       const custom = state.custom ?? {};
       const deltaMs = (custom.nearestNoteDeltaMs as number) ?? 9999;
       const noteId = (custom.nearestNoteId as number | null) ?? -1;
-      const noteSide = (custom.nearestNoteSide as number | null) ?? 1;
+      const isCenter = Boolean(custom.nearestNoteIsCenter);
       const feverActive = Boolean(custom.feverActive);
 
       if (feverActive) {
@@ -176,23 +176,32 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
         feverScrubHeld = false;
       }
 
-      // 主人公が壊滅対象を横切る ±85ms 以内に入ったらドラッグ破壊
-      if (noteId !== -1 && noteId !== lastHandledNoteId && Math.abs(deltaMs) <= 85) {
+      // 主人公が壊滅対象を横切る ±95ms 以内に入ったらハイブリッド操作！
+      if (noteId !== -1 && noteId !== lastHandledNoteId && Math.abs(deltaMs) <= 95) {
         actionCount += 1;
-        // 3回に1回は上ドラッグでちゃぶ台返し（ED3条件: 5回以上を確実に達成）
-        if (actionCount % 3 === 0) {
-          await page.mouse.move(cx, cy + 55);
+        if (isCenter) {
+          // 真ん中大物対象：上フリック（ちゃぶ台返し）と横スワイプを交互に繰り出す！
+          if (actionCount % 2 === 0) {
+            await page.mouse.move(cx, cy + 40);
+            await page.mouse.down();
+            await page.mouse.move(cx + 10, cy - 30, { steps: 3 });
+            await page.mouse.up();
+          } else {
+            const swipeDir = actionCount % 4 === 1 ? 1 : -1;
+            await page.mouse.move(cx - swipeDir * 20, cy);
+            await page.mouse.down();
+            await page.mouse.move(cx + swipeDir * 55, cy, { steps: 3 });
+            await page.mouse.up();
+          }
+        } else if (actionCount % 6 === 0) {
+          // 時々サイド対象にも上フリックちゃぶ台返し
+          await page.mouse.move(cx, cy + 40);
           await page.mouse.down();
-          await page.mouse.move(cx, cy - 65, { steps: 4 });
+          await page.mouse.move(cx, cy - 30, { steps: 3 });
           await page.mouse.up();
         } else {
-          // 対象サイドと同じ方向へ横ドラッグでなぎ払い！
-          const startX = cx - noteSide * 30;
-          const endX = cx + noteSide * 85;
-          await page.mouse.move(startX, cy);
-          await page.mouse.down();
-          await page.mouse.move(endX, cy, { steps: 4 });
-          await page.mouse.up();
+          // 左右対象：軽快タップで即粉砕！
+          await page.mouse.click(cx, cy);
         }
         lastHandledNoteId = noteId;
       }
@@ -232,6 +241,7 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
           endingTitle: custom.endingTitle,
           unlockedEndingsCount: custom.unlockedEndingsCount,
           tableFlips: custom.tableFlips,
+          centerTargetsSmashed: custom.centerTargetsSmashed,
           colleaguesLaunched: custom.colleaguesLaunched,
           lastTelopText: custom.lastTelopText,
           destroyedCount: custom.destroyedCount,
@@ -252,6 +262,7 @@ test.describe('AIプレイテスト #08 OFFICE SMASH BEAT（ドラッグ破壊�
     expect(custom.cleared).toBe(true);
     expect((finalState?.elapsedMs ?? 0) / 1000).toBeGreaterThanOrEqual(29.5);
     expect((custom.tableFlips as number) ?? 0).toBeGreaterThanOrEqual(5);
+    expect((custom.centerTargetsSmashed as number) ?? 0).toBeGreaterThanOrEqual(5);
     expect((custom.colleaguesLaunched as number) ?? 0).toBeGreaterThanOrEqual(5);
     expect(String(custom.lastTelopText ?? '').length).toBeGreaterThan(0);
     expect((custom.feverCount as number) ?? 0).toBeGreaterThanOrEqual(1);

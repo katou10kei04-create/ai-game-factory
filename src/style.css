@@ -3332,6 +3332,32 @@ canvas {
   box-shadow: 0 8px 28px rgba(250, 204, 21, 0.7);
 }
 
+.osb3d-center-swipe-prompt {
+  position: fixed;
+  top: 194px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  background: linear-gradient(90deg, #c2410c, #f59e0b, #ea580c);
+  border: 2px solid #fef08a;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 900;
+  padding: 5px 14px;
+  border-radius: 999px;
+  z-index: 24;
+  pointer-events: none;
+  text-shadow: 0 2px 5px rgba(0, 0, 0, 0.75);
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.7);
+  animation: osb3dSwipePulse 0.48s ease-in-out infinite alternate;
+}
+
+@keyframes osb3dSwipePulse {
+  from { transform: translateX(-50%) scale(0.98); }
+  to { transform: translateX(-50%) scale(1.06); }
+}
+
 .osb3d-ending-cutscene-hud {
   position: fixed;
   top: 58px;

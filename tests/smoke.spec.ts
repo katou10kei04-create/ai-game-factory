@@ -413,44 +413,34 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
       { timeout: 5_000 },
     );
 
-    // 1発目：横切るノートがジャッジ付近に来るのを待って左右ドラッグでなぎ払い
+    // 1発目（左右対象）：軽快タップで即スマッシュ！
     await page.waitForFunction(
       () => Math.abs((window.__GAME_STATE__?.custom?.nearestNoteDeltaMs as number) ?? 9999) <= 180,
       { timeout: 5_000 },
     );
-    const firstSide = await page.evaluate(
-      () => ((window.__GAME_STATE__?.custom?.nearestNoteSide as number) ?? 1),
-    );
-    await page.mouse.move(centerX, centerY);
-    await page.mouse.down();
-    await page.mouse.move(centerX + firstSide * 90, centerY, { steps: 6 });
-    await page.mouse.up();
+    await page.mouse.click(centerX, centerY);
 
     await page.waitForFunction(() => (window.__GAME_STATE__?.score ?? 0) > 0, {
       timeout: 3_000,
     });
-    const modeAfterSwipe = await page.evaluate(
+    const modeAfterTap = await page.evaluate(
       () => window.__GAME_STATE__?.custom?.inputMode,
     );
-    expect(modeAfterSwipe).toBe('swipe');
+    expect(modeAfterTap).toBe('tap');
 
-    // 2発目：上ドラッグでちゃぶ台返しを発動
-    const firstHitId = await page.evaluate(
-      () => window.__GAME_STATE__?.custom?.nearestNoteId,
-    );
+    // 2発目（真ん中大物対象）：上フリックでちゃぶ台返し発動＆centerTargetsSmashed検証
     await page.waitForFunction(
-      (prevId) =>
+      () =>
         window.__GAME_STATE__?.phase === 'gameover' ||
-        (window.__GAME_STATE__?.custom?.nearestNoteId !== prevId &&
-          Math.abs((window.__GAME_STATE__?.custom?.nearestNoteDeltaMs as number) ?? 9999) <= 210),
-      firstHitId,
+        (window.__GAME_STATE__?.custom?.nearestNoteIsCenter === true &&
+          Math.abs((window.__GAME_STATE__?.custom?.nearestNoteDeltaMs as number) ?? 9999) <= 240),
       { timeout: 4_000 },
     );
     const phaseBeforeFlip = await page.evaluate(() => window.__GAME_STATE__?.phase);
     if (phaseBeforeFlip === 'playing') {
-      await page.mouse.move(centerX, centerY + 60);
+      await page.mouse.move(centerX, centerY + 40);
       await page.mouse.down();
-      await page.mouse.move(centerX, centerY - 60, { steps: 6 });
+      await page.mouse.move(centerX + 12, centerY - 25, { steps: 4 });
       await page.mouse.up();
     }
 
@@ -466,6 +456,7 @@ test.describe('AI Game Factory 統合スモークテスト', () => {
     const endState = await page.evaluate(() => window.__GAME_STATE__?.custom ?? {});
     expect(typeof endState.endingId).toBe('string');
     expect(typeof endState.endingTitle).toBe('string');
+    expect((endState.centerTargetsSmashed as number) ?? 0).toBeGreaterThanOrEqual(1);
     expect((endState.colleaguesLaunched as number) ?? 0).toBeGreaterThanOrEqual(1);
     expect(String(endState.lastTelopText ?? '').length).toBeGreaterThan(0);
     expect((endState.unlockedEndingsCount as number) ?? 0).toBeGreaterThanOrEqual(1);
