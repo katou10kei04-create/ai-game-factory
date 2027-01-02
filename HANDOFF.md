@@ -53,8 +53,8 @@ cd worker && npm install && npm run deploy
 
 ---
 
-## 4. Orca での推奨開発フロー（事故防止）
+## 4. Orca での推奨開発フロー（本番公開駆動）
 
-1. **1ゲーム追加・改修 ＝ 1 worktree / 1ブランチ**（`main` 直プッシュを避け、PR経由で `.github/workflows/ci.yml` の16テスト通過後にマージ）
-2. 新規ゲーム追加時は必ず [AGENTS.md](./AGENTS.md) のチェックリストに従い、`src/core/` の共通基盤（SE・オプション・ランキング・初回ガイド・テレメトリ・シェア）を再利用する
-3. 3D演出や見た目の微調整は Antigravity のブラウザ確認・画像生成を活用し、並行量産やタスク管理を Orca に任せる
+1. **原則 `localhost:5173`（`npm run dev`）は使わない**：動作検証は `npm run build` + `npm run test:e2e`（Playwright 16件）で自動検証し、テスト通過後に `main` へ反映して **本番URL（`https://katou10kei04-create.github.io/ai-game-factory/`）** でユーザーに確認してもらう
+2. 並行開発時のみ worktree / ブランチで作業し、テスト通過後に速やかに `main` へマージ＆プッシュして自動デプロイを走らせる
+3. 新規ゲーム追加時は必ず [AGENTS.md](./AGENTS.md) のチェックリストに従い、`src/core/` の共通基盤（SE・オプション・ランキング・初回ガイド・テレメトリ・シェア）を再利用する

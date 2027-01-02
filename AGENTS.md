@@ -28,6 +28,10 @@
 6. クリア条件があるアクションゲームは `tests/ai-playtest-<id>.spec.ts` を追加し、本番条件で本当にクリア可能（詰みなし）であることを実証する
 7. `npm run build` と `npm run test:e2e`（Desktop Chrome + Pixel 7）が全パスしてからコミットする
 
+## 4. 公開駆動ルール（localhost 禁止の原則）
+- ユーザーから明示的にローカル確認を求められない限り、**`npm run dev` で `http://localhost:5173/` を起動してユーザーに案内しないこと**。
+- 動作検証は `npm run build` と `npm run test:e2e`（Playwright）で完結させ、問題なければ `main` へマージ・プッシュして **GitHub Pages 本番URL（`https://katou10kei04-create.github.io/ai-game-factory/`）** での確認を案内すること。
+
 ## 3. UI・レイアウト規約
 - `#game-root` は `Phaser.Scale.FIT` + `CENTER_BOTH` 前提のため、`display: flex` にしない
 - DOM オーバーレイ（HUD・モーダル）は `pointerdown` を `stopPropagation()` して Phaser 入力と干渉させない
