@@ -221,36 +221,6 @@ function getTierForCombo(combo: number, feverActive: boolean): number {
 }
 
 /**
- * 外部HDRなしで金属・ガラス反射を生む軽量プロシージャル環境マップ
- */
-function buildOfficeEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x0b1024);
-
-  const panels: Array<{ pos: [number, number, number]; rot: [number, number, number]; size: [number, number]; color: number }> = [
-    { pos: [0, 6, 0], rot: [Math.PI / 2, 0, 0], size: [14, 5], color: 0xe0f2fe },
-    { pos: [-7, 2.5, 2], rot: [0, Math.PI / 2, 0], size: [9, 5], color: 0xf43f5e },
-    { pos: [7, 2.5, 2], rot: [0, -Math.PI / 2, 0], size: [9, 5], color: 0xfacc15 },
-    { pos: [0, 2, -9], rot: [0, 0, 0], size: [12, 4], color: 0x38bdf8 },
-  ];
-
-  for (const p of panels) {
-    const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(p.size[0], p.size[1]),
-      new THREE.MeshBasicMaterial({ color: p.color, side: THREE.DoubleSide }),
-    );
-    mesh.position.set(...p.pos);
-    mesh.rotation.set(...p.rot);
-    envScene.add(mesh);
-  }
-
-  const rt = pmrem.fromScene(envScene, 0.04);
-  pmrem.dispose();
-  return rt.texture;
-}
-
-/**
  * 3Dオブジェクトの上に浮かぶ高解像度ラベルスプライト（CanvasTexture）
  */
 function createLabelSprite(spec: OfficeTargetSpec, fever: boolean): THREE.Sprite {
@@ -821,16 +791,13 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   camera.lookAt(0, 0.9, -10);
 
   const renderer = new THREE.WebGLRenderer({
-    antialias: true,
+    antialias: !testMode,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(testMode ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMappingExposure = 1.18;
   hostEl.appendChild(renderer.domElement);
-
-  const envMap = buildOfficeEnvMap(renderer);
-  scene.environment = envMap;
 
   const resize = () => {
     const h = window.innerHeight;
@@ -844,11 +811,11 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   resize();
   window.addEventListener('resize', resize);
 
-  // ライティング（FEVER時にネオン赤・金・レインボーへ動的変化）
-  const ambientLight = new THREE.AmbientLight(0x94a3b8, 0.95);
-  scene.add(ambientLight);
+  // ライティング（PMREMを使わず軽量かつ高発色なHemisphere+Directional+Dual PointLight構成）
+  const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x1e1b4b, 1.15);
+  scene.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight(0x7dd3fc, 1.8);
+  const keyLight = new THREE.DirectionalLight(0x7dd3fc, 1.85);
   keyLight.position.set(5, 11, 7);
   scene.add(keyLight);
 
@@ -947,6 +914,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   let phase: GamePhase = 'title';
   let score = 0;
   let elapsedMs = 0;
+  let roundStartedAtMs = 0;
   let retryCount = 0;
   let cleared = false;
   let gameOverAtMs = 0;
@@ -1516,6 +1484,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     phase = 'playing';
     score = 0;
     elapsedMs = 0;
+    roundStartedAtMs = performance.now();
     cleared = false;
     combo = 0;
     maxCombo = 0;
@@ -1644,7 +1613,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     }
 
     if (phase === 'playing') {
-      elapsedMs += dt;
+      elapsedMs = Math.max(0, now - roundStartedAtMs);
       if (elapsedMs >= roundDurationMs) {
         elapsedMs = roundDurationMs;
         finishRound();
@@ -1816,7 +1785,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       stageEl.removeEventListener('pointerdown', onStagePointerDown);
       unbindAbandon();
       hideShareOverlay();
-      envMap.dispose();
       renderer.dispose();
     },
     { once: true },
