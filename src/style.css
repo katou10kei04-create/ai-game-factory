@@ -3511,44 +3511,107 @@ canvas {
 
 .osb3d-ending-cutscene-hud {
   position: fixed;
-  top: 58px;
+  top: 72px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(366px, calc(100vw - 24px));
+  width: min(calc(var(--osb3d-frame-w, 390px) - 34px), 340px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   z-index: 28;
   pointer-events: none;
+  box-sizing: border-box;
 }
 
 .osb3d-cutscene-pill {
-  font-size: 13px;
+  --ed-accent: #facc15;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 6px 14px;
+  border-radius: 3px;
+  border-top: 3.5px solid var(--ed-accent);
+  border-bottom: 3.5px solid var(--ed-accent);
+  border-left: 2px solid #ffffff;
+  border-right: 2px solid #ffffff;
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(15, 23, 42, 0.96) 0 9px,
+      rgba(30, 41, 59, 0.96) 9px 18px
+    );
+  color: var(--ed-accent);
+  transform: rotate(-6deg) skewX(-8deg);
+  box-shadow:
+    0 0 0 2.5px #020617,
+    4px 6px 0 rgba(2, 6, 23, 0.86),
+    0 10px 24px rgba(0, 0, 0, 0.58);
+}
+
+.osb3d-cutscene-pill-text {
+  display: inline-block;
+  transform: skewX(6deg);
+  font-size: 14px;
   font-weight: 900;
-  padding: 5px 14px;
-  border-radius: 999px;
-  border: 2px solid #facc15;
-  background: rgba(15, 23, 42, 0.9);
-  color: #facc15;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(6px);
+  letter-spacing: 0.03em;
+  line-height: 1.22;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-shadow:
+    -1.5px -1.5px 0 #020617,
+    1.5px -1.5px 0 #020617,
+    -1.5px 1.5px 0 #020617,
+    1.5px 1.5px 0 #020617,
+    0 2px 6px rgba(0, 0, 0, 0.9);
 }
 
 .osb3d-cutscene-quote {
+  --ed-accent: #facc15;
   width: 100%;
+  max-width: 100%;
   box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 13px;
+  border-radius: 3px;
+  border-top: 3px solid #ffffff;
+  border-bottom: 3px solid var(--ed-accent);
+  border-left: 3px solid var(--ed-accent);
+  border-right: 3px solid #ffffff;
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(2, 6, 23, 0.93) 0 11px,
+      rgba(15, 23, 42, 0.93) 11px 22px
+    );
+  transform: rotate(-4.5deg) skewX(-6deg);
+  box-shadow:
+    0 0 0 2.5px #020617,
+    5px 7px 0 rgba(2, 6, 23, 0.84),
+    0 12px 26px rgba(0, 0, 0, 0.56);
+}
+
+.osb3d-cutscene-quote-text {
+  display: block;
+  transform: skewX(5deg);
   text-align: center;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 900;
+  line-height: 1.32;
   color: #ffffff;
-  background: rgba(15, 23, 42, 0.84);
-  border: 1.5px solid rgba(250, 204, 21, 0.55);
-  border-radius: 12px;
-  padding: 7px 12px;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(6px);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-shadow:
+    -2px -2px 0 #020617,
+    2px -2px 0 #020617,
+    -2px 2px 0 #020617,
+    2px 2px 0 #020617,
+    0 3px 7px rgba(0, 0, 0, 0.92);
 }
 
 .osb3d-overlay-bottom {
@@ -3763,65 +3826,98 @@ canvas {
 
 .osb3d-telop {
   position: fixed;
-  bottom: 66px;
+  bottom: 78px;
   left: 50%;
-  transform: translateX(-50%) rotate(-1deg);
+  transform: translateX(-50%) rotate(-6deg) skewX(-6deg);
   width: max-content;
-  max-width: min(374px, calc(100vw - 18px));
+  max-width: min(calc(var(--osb3d-frame-w, 390px) - 38px), 336px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
   padding: 7px 13px;
-  border-radius: 10px;
-  border: 2.5px solid #ffffff;
+  border-radius: 3px;
+  border-top: 3.5px solid #fef08a;
+  border-bottom: 3.5px solid #fef08a;
+  border-left: 2.5px solid #ffffff;
+  border-right: 2.5px solid #ffffff;
   box-shadow:
-    0 0 0 3px #0f172a,
-    0 10px 26px rgba(0, 0, 0, 0.72);
+    0 0 0 2.5px #020617,
+    5px 8px 0 rgba(2, 6, 23, 0.84),
+    0 12px 26px rgba(0, 0, 0, 0.7);
   pointer-events: none;
   z-index: 26;
   box-sizing: border-box;
 }
 
 .osb3d-telop-gold {
-  background: linear-gradient(135deg, #f59e0b 0%, #facc15 55%, #f97316 100%);
+  border-top-color: #fef08a;
+  border-bottom-color: #fef08a;
+  background: repeating-linear-gradient(
+    -45deg,
+    #d97706 0 11px,
+    #f59e0b 11px 22px
+  );
 }
 
 .osb3d-telop-crimson {
-  background: linear-gradient(135deg, #be123c 0%, #ef4444 60%, #f97316 100%);
+  border-top-color: #fde047;
+  border-bottom-color: #fca5a5;
+  background: repeating-linear-gradient(
+    -45deg,
+    #be123c 0 11px,
+    #ef4444 11px 22px
+  );
 }
 
 .osb3d-telop-cyan {
-  background: linear-gradient(135deg, #0369a1 0%, #0ea5e9 55%, #6366f1 100%);
+  border-top-color: #bae6fd;
+  border-bottom-color: #67e8f9;
+  background: repeating-linear-gradient(
+    -45deg,
+    #0369a1 0 11px,
+    #0ea5e9 11px 22px
+  );
 }
 
 .osb3d-telop-news {
-  background: linear-gradient(135deg, #0f172a 0%, #1e293b 70%, #334155 100%);
+  border-top-color: #facc15;
+  border-bottom-color: #38bdf8;
+  background: repeating-linear-gradient(
+    -45deg,
+    #0f172a 0 11px,
+    #1e293b 11px 22px
+  );
 }
 
 .osb3d-telop-tag {
   flex-shrink: 0;
+  transform: skewX(5deg);
   font-size: 11px;
   font-weight: 900;
   color: #fef08a;
-  background: #0f172a;
+  background: #020617;
   border: 1.5px solid #ffffff;
   padding: 2px 7px;
-  border-radius: 6px;
+  border-radius: 2px;
   letter-spacing: 0.04em;
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.55);
 }
 
 .osb3d-telop-text {
-  font-size: 15px;
+  transform: skewX(5deg);
+  font-size: 14px;
   font-weight: 900;
   line-height: 1.25;
   color: #ffffff;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   text-shadow:
-    -2px -2px 0 #0f172a,
-    2px -2px 0 #0f172a,
-    -2px 2px 0 #0f172a,
-    2px 2px 0 #0f172a,
-    0 3px 8px rgba(0, 0, 0, 0.85);
+    -2px -2px 0 #020617,
+    2px -2px 0 #020617,
+    -2px 2px 0 #020617,
+    2px 2px 0 #020617,
+    0 3px 8px rgba(0, 0, 0, 0.9);
 }
 
 .osb3d-overlay {

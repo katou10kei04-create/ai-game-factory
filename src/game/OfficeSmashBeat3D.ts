@@ -1104,8 +1104,12 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       </div>
 
       <div class="osb3d-ending-cutscene-hud osb3d-hidden" id="osb3d-ending-cutscene-hud">
-        <div class="osb3d-cutscene-pill" id="osb3d-cutscene-pill">ED1：伝説の定時退社</div>
-        <div class="osb3d-cutscene-quote" id="osb3d-cutscene-quote">上司「おい待てェェェ！！」</div>
+        <div class="osb3d-cutscene-pill" id="osb3d-cutscene-pill">
+          <span class="osb3d-cutscene-pill-text" id="osb3d-cutscene-pill-text">🔥 ED1 伝説の定時退社!!</span>
+        </div>
+        <div class="osb3d-cutscene-quote" id="osb3d-cutscene-quote">
+          <span class="osb3d-cutscene-quote-text" id="osb3d-cutscene-quote-text">上司「おい待てェェェ！！」</span>
+        </div>
       </div>
 
       <div class="osb3d-ending-next-wrap osb3d-hidden" id="osb3d-ending-next-wrap">
@@ -1190,7 +1194,9 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const rushFillEl = root.querySelector<HTMLElement>('#osb3d-rush-fill')!;
   const endingCutsceneHudEl = root.querySelector<HTMLElement>('#osb3d-ending-cutscene-hud')!;
   const cutscenePillEl = root.querySelector<HTMLElement>('#osb3d-cutscene-pill')!;
+  const cutscenePillTextEl = root.querySelector<HTMLElement>('#osb3d-cutscene-pill-text')!;
   const cutsceneQuoteEl = root.querySelector<HTMLElement>('#osb3d-cutscene-quote')!;
+  const cutsceneQuoteTextEl = root.querySelector<HTMLElement>('#osb3d-cutscene-quote-text')!;
   const endingNextWrapEl = root.querySelector<HTMLElement>('#osb3d-ending-next-wrap')!;
   const endingNextBtn = root.querySelector<HTMLButtonElement>('#osb3d-ending-next-btn')!;
   const feverBannerEl = root.querySelector<HTMLElement>('#osb3d-fever-banner')!;
@@ -1257,6 +1263,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
   const resize = () => {
     const h = window.innerHeight;
     const w = Math.min(window.innerWidth, Math.round((h * GAME_WIDTH) / GAME_HEIGHT));
+    stageEl.style.setProperty('--osb3d-frame-w', `${w}px`);
     renderer.setSize(w, h, false);
     renderer.domElement.style.width = `${w}px`;
     renderer.domElement.style.height = `${h}px`;
@@ -1756,15 +1763,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       endingTwinkleStar.position.set(2.3, 6.2, -10.5);
       endingTwinkleStar.visible = false;
       endingPropsGroup.add(endingTwinkleStar);
-
-      const banner = createEndingBannerSprite(
-        '🔥 18:00 JUST 定時退社!!',
-        '上司が星になっても振り返らない伝説',
-        '#f97316',
-        'rgba(67, 20, 7, 0.92)',
-      );
-      banner.position.set(0, 3.65, -0.8);
-      endingPropsGroup.add(banner);
       return;
     }
 
@@ -1832,15 +1830,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       );
       endingCrown.position.set(0, 5.2, JUDGE_Z);
       endingPropsGroup.add(endingCrown);
-
-      const banner = createEndingBannerSprite(
-        '👑 NEW CEO 就任!!',
-        '旧社長を打ち上げて即・王座獲得',
-        '#facc15',
-        'rgba(66, 32, 6, 0.94)',
-      );
-      banner.position.set(0, 3.85, JUDGE_Z - 0.3);
-      endingPropsGroup.add(banner);
 
       const confettiColors = [0xfacc15, 0xfef08a, 0xf43f5e, 0x38bdf8, 0xffffff];
       const count = getOptions().reducedMotion ? 16 : 42;
@@ -1952,15 +1941,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
           spinY: 0.9 + idx * 0.16,
         });
       });
-
-      const banner = createEndingBannerSprite(
-        '🚀 宇宙ちゃぶ台返し!!',
-        '上司ごと成層圏へ無重力定時退社',
-        '#38bdf8',
-        'rgba(2, 6, 23, 0.92)',
-      );
-      banner.position.set(0, 4.15, -0.5);
-      endingPropsGroup.add(banner);
       return;
     }
 
@@ -2095,15 +2075,6 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
       endingPropsGroup.add(grp);
       endingApologyTowers.push({ group: grp, delayMs: 120 + idx * 170 });
     });
-
-    const banner = createEndingBannerSprite(
-      '🚨 始末書 1,000枚 確定…',
-      '上司の説教＆山積みタワーで残業ループ',
-      '#f43f5e',
-      'rgba(69, 10, 10, 0.94)',
-    );
-    banner.position.set(0, 3.25, JUDGE_Z - 0.35);
-    endingPropsGroup.add(banner);
   };
 
   const applySeatedPose = (now: number) => {
@@ -2184,13 +2155,31 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     telopTextEl.textContent = text;
     telopEl.className = `osb3d-telop osb3d-telop-${style}`;
 
-    if (!getOptions().reducedMotion) {
+    if (getOptions().reducedMotion) {
+      telopEl.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 140,
+        easing: 'ease-out',
+      });
+    } else {
       telopEl.animate(
         [
-          { transform: 'translateX(-50%) scale(1.18) rotate(-2.4deg)', opacity: 0.25 },
-          { transform: 'translateX(-50%) scale(1) rotate(-1deg)', opacity: 1 },
+          {
+            transform:
+              'translateX(-50%) translate(-42px, 14px) rotate(-8.5deg) skewX(-12deg) scale(1.14)',
+            opacity: 0,
+          },
+          {
+            transform:
+              'translateX(-50%) translate(4px, -2px) rotate(-5.2deg) skewX(-5deg) scale(1.03)',
+            opacity: 1,
+            offset: 0.68,
+          },
+          {
+            transform: 'translateX(-50%) translate(0, 0) rotate(-6deg) skewX(-6deg) scale(1)',
+            opacity: 1,
+          },
         ],
-        { duration: 170, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
       );
     }
 
@@ -3425,11 +3414,34 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
     // エンディング専用3Dカットシーン構築＆SE再生
     setupEndingScene3D(ending);
 
-    cutscenePillEl.textContent = `${ending.icon} ${ending.fullTitle}${newlyUnlocked ? ' ✨NEW!' : ''}`;
-    cutscenePillEl.style.borderColor = ending.accentHex;
-    cutscenePillEl.style.color = ending.accentHex;
-    cutsceneQuoteEl.textContent = getEndingCutsceneQuote(ending.id);
+    cutscenePillTextEl.textContent = `${ending.icon} ${ending.code} ${ending.shortTitle}!!${newlyUnlocked ? ' ✨NEW!' : ''}`;
+    cutscenePillEl.style.setProperty('--ed-accent', ending.accentHex);
+    cutsceneQuoteEl.style.setProperty('--ed-accent', ending.accentHex);
+    cutsceneQuoteTextEl.textContent = getEndingCutsceneQuote(ending.id);
     endingCutsceneHudEl.classList.remove('osb3d-hidden');
+    if (getOptions().reducedMotion) {
+      endingCutsceneHudEl.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 160,
+        easing: 'ease-out',
+      });
+    } else {
+      cutscenePillEl.animate(
+        [
+          { transform: 'translate(-44px, -10px) rotate(-9deg) skewX(-14deg) scale(1.12)', opacity: 0 },
+          { transform: 'translate(3px, 1px) rotate(-5.4deg) skewX(-7deg) scale(1.02)', opacity: 1, offset: 0.72 },
+          { transform: 'translate(0, 0) rotate(-6deg) skewX(-8deg) scale(1)', opacity: 1 },
+        ],
+        { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      );
+      cutsceneQuoteEl.animate(
+        [
+          { transform: 'translate(44px, -6px) rotate(-7.5deg) skewX(-11deg) scale(1.08)', opacity: 0 },
+          { transform: 'translate(-3px, 1px) rotate(-4deg) skewX(-5deg) scale(1.02)', opacity: 1, offset: 0.74 },
+          { transform: 'translate(0, 0) rotate(-4.5deg) skewX(-6deg) scale(1)', opacity: 1 },
+        ],
+        { duration: 290, delay: 70, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' },
+      );
+    }
 
     endingPillEl.textContent = `${ending.icon} ${ending.fullTitle}${newlyUnlocked ? ' ✨NEW!' : ''}`;
     endingPillEl.style.borderColor = ending.accentHex;
@@ -4572,7 +4584,7 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
         if (endingStamp) {
           const stampP = Math.min(1, Math.max(0, (cutT - 0.42) / 0.25));
           const easeStamp = 1 - Math.pow(1 - stampP, 3);
-          endingStamp.position.y = 6.2 - (6.2 - 3.35) * easeStamp;
+          endingStamp.position.y = 6.2 - (6.2 - 2.85) * easeStamp;
         }
       } else if (edId === 'otsubone-endless-lecture') {
         // ED6（ホラーコメディ）: 不気味な谷のお局が首をかしげながらカメラ目の前ドアップまでジワジワ迫り、背後で主人公が正座してガクブル震える！
@@ -4607,7 +4619,16 @@ export function mountOfficeSmashBeat3D(root: HTMLElement): void {
 
           if (cutT >= 0.48 && !endingOtsuboneSecondQuote) {
             endingOtsuboneSecondQuote = true;
-            cutsceneQuoteEl.textContent = 'お局「給湯室で3時間ほどお話しましょうか☕」';
+            cutsceneQuoteTextEl.textContent = 'お局「給湯室で3時間ほどお話しましょうか☕」';
+            if (!getOptions().reducedMotion) {
+              cutsceneQuoteEl.animate(
+                [
+                  { transform: 'translate(22px, 0) rotate(-6.5deg) skewX(-9deg) scale(1.06)', opacity: 0.4 },
+                  { transform: 'translate(0, 0) rotate(-4.5deg) skewX(-6deg) scale(1)', opacity: 1 },
+                ],
+                { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+              );
+            }
           }
         }
       } else {
